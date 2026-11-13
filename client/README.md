@@ -1,16 +1,42 @@
-# React + Vite
+# UniEvent client
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + Vite frontend for the UniEvent course project. Interface text is in English.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Start the Express API in a separate terminal from the server directory with npm run dev. From this client directory:
 
-## React Compiler
+    npm install
+    npm run dev
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Vite forwards /api requests to http://localhost:3000 using vite.config.js.
 
-## Expanding the Oxlint configuration
+## Pages
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+- /#/events: published events and title search.
+- /#/sign-in: email/password sign-in.
+- /#/create-account: student registration with password confirmation.
+
+The URL hash keeps navigation and browser back/forward working without adding a routing dependency or requiring server fallback rules.
+
+## Authentication
+
+Registration calls POST /api/auth/register and redirects to sign-in with the email prefilled. Passwords are cleared on navigation. Sign-in calls POST /api/auth/login. The access token is kept in sessionStorage for this tab, or in memory if storage is unavailable. It is never shown in the interface or logged.
+
+On reload, GET /api/auth/me verifies the stored token using the Authorization Bearer header. A 401 response clears the session. Network and server errors offer a retry without deleting the token. Sign out removes the tab's token and account state. The current backend has no token revocation endpoint; an issued JWT retains its original expiry.
+
+JWTs stored in browser storage are accessible to same-origin JavaScript. This is a course MVP choice; an HTTP-only cookie design would require coordinated backend changes.
+
+## Design
+
+- White #ffffff, navy #17324d, cobalt #2557d6, pale blue #eaf1fb, yellow #f6cf72.
+- Trebuchet MS headings with Segoe UI body text; system fallbacks keep development offline.
+- Desktop layout pairs a campus event pass with a focused form. Navigation, form labels, field errors, loading feedback and keyboard focus are shared across both pages.
+- Existing event titles/descriptions come directly from MongoDB and may still contain the earlier Vietnamese sample data.
+
+## Verify
+
+    npm run lint
+    npm run build
+
+With the backend running, test registration, duplicate email, password mismatch, correct/incorrect sign-in, page reload and sign out. Use Postman to verify /api/auth/me returns 401 without a token or with an invalid token, and 200 with a valid login token.
