@@ -1,0 +1,40 @@
+export class ApiError extends Error {
+  constructor(message, status = 0) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+export async function apiRequest(path, options = {}) {
+  let response
+  try {
+    response = await fetch(`/api${path}`, {
+      ...options,
+      headers: {
+        ...options.headers,
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      signal: AbortSignal.timeout(15000),
+    })
+  } catch {
+    throw new ApiError(
+      'Unable to reach UniEvent. Check your connection and try again.',
+    )
+  }
+  let data
+  try {
+    data = await response.json()
+  } catch {
+    throw new ApiError(
+      'UniEvent is temporarily unavailable. Please try again.',
+      response.status,
+    )
+  }
+  if (!response.ok)
+    throw new ApiError(
+      data.message || 'Something went wrong. Please try again.',
+      response.status,
+    )
+  return data
+}
