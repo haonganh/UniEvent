@@ -40,7 +40,7 @@ const samples = [
 
 async function seed() {
   if (!process.env.MONGODB_URI) {
-    throw new Error('MONGODB_URI chưa được cấu hình trong server/.env');
+    throw new Error('MONGODB_URI is not configured in server/.env');
   }
 
   await mongoose.connect(process.env.MONGODB_URI, { dbName: 'unievent' });
@@ -51,12 +51,12 @@ async function seed() {
       { upsert: true }
     );
   }
-  console.log('Đã bảo đảm có 2 sự kiện mẫu (chạy lại không tạo trùng).');
+  console.log('Ensured that 2 sample events exist (rerunning does not create duplicates).');
 }
 
 seed()
   .catch((error) => {
-    console.error('Không thể thêm sự kiện mẫu:', error.message);
+    console.error('Unable to seed sample events:', error.message);
     process.exitCode = 1;
   })
   .finally(() => mongoose.disconnect());

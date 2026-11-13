@@ -1,4 +1,8 @@
+const requireAuth = require('./middleware/requireAuth');
 require('dotenv').config();
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs')
+const User = require('./models/User')
 const express = require('express');
 const mongoose = require('mongoose');
 const Event = require('./models/Event');
@@ -20,15 +24,141 @@ app.get('/api/events', async (req, res) => {
     res.json(events);
   } catch (error) {
     console.error('Could not load events:', error.message);
-    res.status(500).json({ message: 'Không thể tải danh sách sự kiện.' });
+    res.status(500).json({ message: 'Unable to load events.' });
   }
 });
+app.post('/api/auth/register', async (req, res) => {
+  const { name, email, password } = req.body ?? {}
 
-async function start() {
-  if (!process.env.MONGODB_URI) {
-    throw new Error('MONGODB_URI chưa được cấu hình trong server/.env');
+  if (!name?.trim() || !email?.trim() || typeof password !== 'string' || password.length < 8) {
+    return res.status(400).json({
+      message: 'Please provide your name, email, and a password of at least 8 characters.',
+    })
   }
 
+  try {
+    const passwordHash = await bcrypt.hash(password, 10)
+
+    const user = await User.create({
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      passwordHash,
+      role: 'ATTENDEE',
+    })
+
+    return res.status(201).json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    })
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'Email is already in use.' })
+    }
+
+    console.error('Unable to create account:', error.message)
+    return res.status(500).json({ message: 'Unable to create account.' })
+  }
+})
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body ?? {};
+
+  if (
+    typeof email !== 'string' ||
+    !email.trim() ||
+    typeof password !== 'string' ||
+    !password
+  ) {
+    return res.status(400).json({
+      message: 'Please enter your email and password.',
+    });
+  }
+
+  try {
+    const user = await User.findOne({
+      email: email.trim().toLowerCase(),
+    });
+
+    if (!user) {
+      return res.status(401).json({
+        message: 'Email or password is incorrect.',
+      });
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      password,
+      user.passwordHash
+    );
+
+    if (!passwordMatches) {
+      return res.status(401).json({
+        message: 'Email or password is incorrect.',
+      });
+    }
+
+    const accessToken = jwt.sign(
+      { role: user.role },
+      process.env.JWT_SECRET,
+      {
+        subject: user.id,
+        algorithm: 'HS256',
+        expiresIn: '1h',
+      }
+    );
+
+    return res.status(200).json({
+      accessToken,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+  } catch (error) {
+    console.error('Unable to sign in:', error.message);
+
+    return res.status(500).json({
+      message: 'Unable to sign in. Please try again.',
+    });
+  }
+});
+app.get('/api/auth/me', requireAuth, async (req, res) => {
+  try {
+    const user = await User.findById(req.auth.userId)
+      .select('_id name email role')
+      .lean();
+
+    if (!user) {
+      return res.status(401).json({
+        message: 'Account no longer exists.',
+      });
+    }
+
+    return res.status(200).json({
+      user: {
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+  } catch (error) {
+    console.error('Unable to load account:', error.message);
+
+    return res.status(500).json({
+      message: 'Unable to load your account. Please try again.',
+    });
+  }
+});
+async function start() {
+  if (!process.env.MONGODB_URI) {
+    throw new Error('MONGODB_URI is not configured in server/.env');
+  }
+  if (!process.env.JWT_SECRET?.trim()) {
+    throw new Error('JWT_SECRET is not configured in server/.env');
+  }
   await mongoose.connect(process.env.MONGODB_URI, { dbName: 'unievent' });
   app.listen(port, () => {
     console.log(`API running at http://localhost:${port}`);
@@ -36,6 +166,6 @@ async function start() {
 }
 
 start().catch((error) => {
-  console.error('Không thể khởi động API hoặc kết nối MongoDB:', error.message);
+  console.error('Unable to start the API or connect to MongoDB:', error.message);
   process.exitCode = 1;
 });
