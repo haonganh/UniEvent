@@ -1,5 +1,5 @@
 const requireAuth = require('./middleware/requireAuth');
-require('dotenv').config();
+const requireRole = require('./middleware/requireRole');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs')
 const User = require('./models/User')
@@ -152,7 +152,12 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
     });
   }
 });
+app.get('/api/organizer/access', requireAuth, requireRole('ORGANIZER'), (req, res) => {
+  res.json({ access: 'granted' });
+});
+
 async function start() {
+  require('dotenv').config();
   if (!process.env.MONGODB_URI) {
     throw new Error('MONGODB_URI is not configured in server/.env');
   }
@@ -165,7 +170,11 @@ async function start() {
   });
 }
 
-start().catch((error) => {
-  console.error('Unable to start the API or connect to MongoDB:', error.message);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  start().catch((error) => {
+    console.error('Unable to start the API or connect to MongoDB:', error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = app;
