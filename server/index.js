@@ -6,6 +6,7 @@ const User = require('./models/User')
 const express = require('express');
 const mongoose = require('mongoose');
 const Event = require('./models/Event');
+const eventRoutes = require('./routes/events');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -27,6 +28,8 @@ app.get('/api/events', async (req, res) => {
     res.status(500).json({ message: 'Unable to load events.' });
   }
 });
+app.use('/api/events', eventRoutes);
+
 app.post('/api/auth/register', async (req, res) => {
   const { name, email, password } = req.body ?? {}
 
