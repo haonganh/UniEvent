@@ -24,6 +24,27 @@ function parseTimestamp(value) {
   return timestamp;
 }
 
+router.get('/:eventId', async (req, res) => {
+  const { eventId } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(eventId)) {
+    return res.status(404).json({ message: 'Event not found.' });
+  }
+
+  try {
+    const event = await Event.findOne({ _id: eventId, status: 'PUBLISHED' })
+      .select('_id title description startAt endAt mode location capacity reservedCount registrationDeadline organizerId')
+      .populate({ path: 'organizerId', select: 'name -_id' })
+      .lean();
+    if (!event) return res.status(404).json({ message: 'Event not found.' });
+
+    const { organizerId, ...details } = event;
+    return res.json({ ...details, organizerName: organizerId?.name ?? null });
+  } catch (error) {
+    console.error('Unable to load event details:', error.name);
+    return res.status(500).json({ message: 'Unable to load the event.' });
+  }
+});
+
 function readEventFields(input, partial = false) {
   const fields = {};
   const shouldRead = (key) => !partial || Object.hasOwn(input, key);
