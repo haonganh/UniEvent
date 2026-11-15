@@ -4,6 +4,9 @@ const requireAuth = require('../middleware/requireAuth');
 const requireRole = require('../middleware/requireRole');
 
 const router = Router();
+const textFields = ['title', 'description', 'location'];
+const dateFields = ['startAt', 'endAt', 'registrationDeadline'];
+const editableFields = [...textFields, ...dateFields, 'mode', 'capacity', 'status'];
 
 function parseTimestamp(value) {
   if (typeof value !== 'string' ||
@@ -21,42 +24,56 @@ function parseTimestamp(value) {
   return timestamp;
 }
 
+function readEventFields(input, partial = false) {
+  const fields = {};
+  const shouldRead = (key) => !partial || Object.hasOwn(input, key);
+
+  for (const key of textFields) {
+    if (!shouldRead(key)) continue;
+    if (typeof input[key] !== 'string' || !input[key].trim()) {
+      return { error: 'Title, description, and location must be non-empty text.' };
+    }
+    fields[key] = input[key].trim();
+  }
+  if (shouldRead('mode')) {
+    if (!['ONLINE', 'OFFLINE'].includes(input.mode)) return { error: 'Mode must be ONLINE or OFFLINE.' };
+    fields.mode = input.mode;
+  }
+  if (shouldRead('capacity')) {
+    if (!Number.isSafeInteger(input.capacity) || input.capacity < 1) {
+      return { error: 'Capacity must be a positive whole number.' };
+    }
+    fields.capacity = input.capacity;
+  }
+  for (const key of dateFields) {
+    if (!shouldRead(key)) continue;
+    const timestamp = parseTimestamp(input[key]);
+    if (!timestamp) return { error: 'Provide valid ISO 8601 dates with a time zone.' };
+    fields[key] = timestamp;
+  }
+  if (partial && shouldRead('status')) {
+    if (!['PUBLISHED', 'HIDDEN'].includes(input.status)) return { error: 'Status must be PUBLISHED or HIDDEN.' };
+    fields.status = input.status;
+  }
+  return { fields };
+}
+
+function scheduleError({ startAt, endAt, registrationDeadline }) {
+  if (endAt <= startAt) return 'The end time must be after the start time.';
+  if (registrationDeadline > startAt) return 'The registration deadline cannot be after the start time.';
+  return null;
+}
+
 router.post('/', requireAuth, requireRole('ORGANIZER'), async (req, res) => {
-  const { title, description, startAt, endAt, mode, location, capacity, registrationDeadline } = req.body ?? {};
-
-  if ([title, description, location].some((field) => typeof field !== 'string' || !field.trim())) {
-    return res.status(400).json({ message: 'Title, description, and location are required.' });
-  }
-  if (!['ONLINE', 'OFFLINE'].includes(mode)) {
-    return res.status(400).json({ message: 'Mode must be ONLINE or OFFLINE.' });
-  }
-  if (!Number.isSafeInteger(capacity) || capacity < 1) {
-    return res.status(400).json({ message: 'Capacity must be a positive whole number.' });
-  }
-
-  const start = parseTimestamp(startAt);
-  const end = parseTimestamp(endAt);
-  const deadline = parseTimestamp(registrationDeadline);
-  if (!start || !end || !deadline) {
-    return res.status(400).json({ message: 'Provide valid ISO 8601 dates with a time zone.' });
-  }
-  if (end <= start) {
-    return res.status(400).json({ message: 'The end time must be after the start time.' });
-  }
-  if (deadline > start) {
-    return res.status(400).json({ message: 'The registration deadline cannot be after the start time.' });
+  const { fields, error } = readEventFields(req.body ?? {});
+  const message = error || scheduleError(fields);
+  if (message) {
+    return res.status(400).json({ message });
   }
 
   try {
     const event = await Event.create({
-      title: title.trim(),
-      description: description.trim(),
-      startAt: start,
-      endAt: end,
-      mode,
-      location: location.trim(),
-      capacity,
-      registrationDeadline: deadline,
+      ...fields,
       organizerId: req.auth.userId,
       status: 'PUBLISHED',
       reservedCount: 0,
@@ -65,6 +82,54 @@ router.post('/', requireAuth, requireRole('ORGANIZER'), async (req, res) => {
   } catch (error) {
     console.error('Unable to create event:', error.name);
     return res.status(500).json({ message: 'Unable to create the event.' });
+  }
+});
+
+router.patch('/:eventId', requireAuth, requireRole('ORGANIZER'), async (req, res) => {
+  const { eventId } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(eventId)) {
+    return res.status(400).json({ message: 'Invalid event ID.' });
+  }
+
+  const input = req.body;
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+      !Object.keys(input).length || Object.keys(input).some((key) => !editableFields.includes(key))) {
+    return res.status(400).json({ message: 'Provide one or more editable event fields.' });
+  }
+  const { fields, error } = readEventFields(input, true);
+  if (error) return res.status(400).json({ message: error });
+
+  const ownerFilter = { _id: eventId, organizerId: req.auth.userId };
+  try {
+    const existing = await Event.findOne(ownerFilter).lean();
+    if (!existing) return res.status(404).json({ message: 'Event not found.' });
+
+    const updateFilter = { ...ownerFilter };
+    if (dateFields.some((key) => Object.hasOwn(fields, key))) {
+      const message = scheduleError({ ...existing, ...fields });
+      if (message) return res.status(400).json({ message });
+
+      // Verify the schedule used for validation still matches at write time.
+      for (const key of dateFields) updateFilter[key] = existing[key];
+    }
+    if (Object.hasOwn(fields, 'capacity')) {
+      if (fields.capacity < existing.reservedCount) {
+        return res.status(409).json({ message: 'Capacity cannot be lower than the number of reservations.' });
+      }
+      updateFilter.reservedCount = { $lte: fields.capacity };
+    }
+
+    const updated = await Event.findOneAndUpdate(updateFilter, { $set: fields }, {
+      returnDocument: 'after',
+      runValidators: true,
+    });
+    if (!updated) {
+      return res.status(409).json({ message: 'The event changed. Reload it and try again.' });
+    }
+    return res.json(updated);
+  } catch (error) {
+    console.error('Unable to update event:', error.name);
+    return res.status(500).json({ message: 'Unable to update the event.' });
   }
 });
 

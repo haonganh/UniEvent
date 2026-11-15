@@ -1,6 +1,6 @@
 # UniEvent API
 
-Run `npm run dev` in this directory. Run `npm test` to check authorization and event creation; the tests replace database calls and do not connect to Atlas.
+Run `npm run dev` in this directory. Run `npm test` to check authorization and event management; the tests replace database calls and do not connect to Atlas.
 
 ## Organizer access in Postman
 
@@ -15,7 +15,7 @@ Run `npm run dev` in this directory. Run `npm test` to check authorization and e
 
 Sign-up always creates an Attendee. To prepare a dedicated Organizer demo account, register it normally, then use the Atlas Data Explorer for the development database `unievent` to find that exact account by email in `users`. Edit only its `role` to `ORGANIZER` and sign in again. Keep a separate Attendee account to test the 403 case.
 
-Protected routes run `requireAuth` before `requireRole('ORGANIZER')`. The role guard reads the current role from MongoDB; an earlier JWT does not preserve Organizer access after the role is removed. Organizer event routes will also need to check ownership of each event separately.
+Protected routes run `requireAuth` before `requireRole('ORGANIZER')`. The role guard reads the current role from MongoDB; an earlier JWT does not preserve Organizer access after the role is removed. Event edits also require the caller to own the event.
 
 ## Create an event in Postman
 
@@ -35,3 +35,12 @@ Send `POST http://127.0.0.1:3000/api/events` with an Organizer Bearer token and 
 ```
 
 Expect `201 Created` with the event, its generated ID, and the Organizer's ID. New events are published and start with zero reservations. Verify the event appears in `GET /api/events`. Retry with an Attendee token for `403 Forbidden`, or change capacity to 0 and use the Organizer token for `400 Bad Request`.
+
+## Manage your events in Postman
+
+1. Send `GET http://127.0.0.1:3000/api/organizer/events` with your Organizer Bearer token. Expect `200 OK` and an array of your own events, including hidden ones.
+2. Copy an `_id` from the list. Send `PATCH http://127.0.0.1:3000/api/events/<eventId>` with that ID, the same token, and **Body → raw → JSON**, for example `{"title":"Updated workshop","status":"HIDDEN"}`. Expect `200 OK` and the updated event. Send only the fields you want to change.
+3. Confirm the hidden event still appears in your Organizer list and is absent from `GET /api/events`. Send `{"status":"PUBLISHED"}` as a PATCH to make it public again.
+4. Repeat the edit with a different Organizer's token. Expect `404 Not Found`, the same response as for a nonexistent event. An Attendee token returns `403 Forbidden`.
+
+Edits use the same field rules as event creation. Capacity cannot fall below the number of reservations. If another update changes the schedule or makes the requested capacity too low before the edit is saved, the API returns `409 Conflict`; reload and try again.
