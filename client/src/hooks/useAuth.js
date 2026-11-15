@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { apiRequest } from '../lib/api'
 
 const storageKey = 'unievent.accessToken'
@@ -25,6 +25,23 @@ export function useAuth() {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
 
+  const expireSession = useCallback(() => {
+    saveToken('')
+    setToken('')
+    setUser(null)
+    setChecking(false)
+    setError('Your session has expired. Please sign in again.')
+  }, [])
+
+  const request = useCallback(
+    (path, options = {}) =>
+      apiRequest(path, {
+        ...options,
+        headers: { ...options.headers, Authorization: 'Bearer ' + token },
+      }),
+    [token],
+  )
+
   useEffect(() => {
     if (!token) return
     let active = true
@@ -38,10 +55,7 @@ export function useAuth() {
       .catch((err) => {
         if (!active) return
         if (err.status === 401) {
-          saveToken('')
-          setToken('')
-          setUser(null)
-          setError('Your session has expired. Please sign in again.')
+          expireSession()
         } else setError('Unable to verify your session. Try again or sign out.')
       })
       .finally(() => {
@@ -50,7 +64,7 @@ export function useAuth() {
     return () => {
       active = false
     }
-  }, [token, retry])
+  }, [token, retry, expireSession])
 
   async function signIn(credentials) {
     const data = await apiRequest('/auth/login', {
@@ -86,5 +100,7 @@ export function useAuth() {
     signIn,
     signOut,
     retrySession,
+    request,
+    expireSession,
   }
 }

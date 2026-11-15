@@ -3,9 +3,16 @@ import Brand from './components/Brand'
 import { useAuth } from './hooks/useAuth'
 import AuthPage from './pages/AuthPage'
 import EventsPage from './pages/EventsPage'
+import OrganizerEventsPage from './pages/OrganizerEventsPage'
 import './App.css'
 
 const currentPage = () => window.location.hash.slice(1) || '/events'
+const pageTitles = {
+  '/sign-in': 'Sign in',
+  '/create-account': 'Create account',
+  '/events': 'Campus events',
+  '/organizer/events': 'My Events',
+}
 
 function App() {
   const [page, setPage] = useState(currentPage)
@@ -21,14 +28,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    const title =
-      page === '/sign-in'
-        ? 'Sign in'
-        : page === '/create-account'
-          ? 'Create account'
-          : page === '/events'
-            ? 'Campus events'
-            : 'Page not found'
+    const title = pageTitles[page] ?? 'Page not found'
     document.title = title + ' | UniEvent'
     mainRef.current?.focus()
     window.scrollTo(0, 0)
@@ -69,6 +69,16 @@ function App() {
               </span>
             ) : auth.user ? (
               <>
+                {auth.user.role === 'ORGANIZER' && (
+                  <a
+                    href="#/organizer/events"
+                    aria-current={
+                      page === '/organizer/events' ? 'page' : undefined
+                    }
+                  >
+                    My Events
+                  </a>
+                )}
                 <span className="account-name">
                   <span className="account-avatar" aria-hidden="true">
                     {auth.user.name.charAt(0).toUpperCase()}
@@ -130,6 +140,33 @@ function App() {
       <main id="main-content" tabIndex={-1} ref={mainRef}>
         {page === '/events' ? (
           <EventsPage />
+        ) : page === '/organizer/events' ? (
+          auth.checking ? (
+            <p className="empty-state" role="status">
+              Checking session...
+            </p>
+          ) : auth.user?.role === 'ORGANIZER' ? (
+            <OrganizerEventsPage
+              request={auth.request}
+              onSessionExpired={auth.expireSession}
+              onSignOut={signOut}
+            />
+          ) : auth.user ? (
+            <section className="empty-state">
+              <h1>Organizer access required</h1>
+              <p>Sign in as an Organizer to manage events.</p>
+              <a className="button button-primary" href="#/events">
+                Explore events
+              </a>
+            </section>
+          ) : (
+            <section className="empty-state">
+              <h1>Sign in to manage events</h1>
+              <a className="button button-primary" href="#/sign-in">
+                Sign in
+              </a>
+            </section>
+          )
         ) : ['/sign-in', '/create-account'].includes(page) ? (
           <AuthPage
             key={page}
