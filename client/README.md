@@ -14,6 +14,7 @@ Vite forwards /api requests to http://localhost:3000 using vite.config.js.
 ## Pages
 
 - /#/events: published events and title search.
+- /#/events/:eventId: public event details, local schedule, venue or joining information, and registration deadline.
 - /#/sign-in: email/password sign-in.
 - /#/create-account: student registration with password confirmation.
 - /#/organizer/events: Organizer event list, create and edit forms, and visibility controls.

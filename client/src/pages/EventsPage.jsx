@@ -16,9 +16,8 @@ function formatDate(value) {
     ? 'Date to be announced'
     : `${dateFormat.format(date)} at ${timeFormat.format(date)}`
 }
-export default function EventsPage() {
+export default function EventsPage({ search, setSearch }) {
   const [events, setEvents] = useState([])
-  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -129,7 +128,14 @@ export default function EventsPage() {
                 <span className="event-mode">
                   {event.mode === 'ONLINE' ? 'Online' : 'On campus'}
                 </span>
-                <h3>{event.title}</h3>
+                <h3>
+                  <a
+                    className="event-card-title"
+                    href={'#/events/' + event._id}
+                  >
+                    {event.title}
+                  </a>
+                </h3>
                 <p className="event-description">{event.description}</p>
                 <dl className="event-details">
                   <div>

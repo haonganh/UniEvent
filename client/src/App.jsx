@@ -3,6 +3,7 @@ import Brand from './components/Brand'
 import { useAuth } from './hooks/useAuth'
 import AuthPage from './pages/AuthPage'
 import EventsPage from './pages/EventsPage'
+import EventDetailsPage from './pages/EventDetailsPage'
 import OrganizerEventsPage from './pages/OrganizerEventsPage'
 import './App.css'
 
@@ -16,10 +17,12 @@ const pageTitles = {
 
 function App() {
   const [page, setPage] = useState(currentPage)
+  const [eventSearch, setEventSearch] = useState('')
   const [notice, setNotice] = useState('')
   const [registeredEmail, setRegisteredEmail] = useState('')
   const mainRef = useRef(null)
   const auth = useAuth()
+  const eventId = /^\/events\/([^/]+)$/.exec(page)?.[1]
 
   useEffect(() => {
     const updatePage = () => setPage(currentPage())
@@ -28,11 +31,12 @@ function App() {
   }, [])
 
   useEffect(() => {
-    const title = pageTitles[page] ?? 'Page not found'
+    const title =
+      pageTitles[page] ?? (eventId ? 'Event details' : 'Page not found')
     document.title = title + ' | UniEvent'
     mainRef.current?.focus()
     window.scrollTo(0, 0)
-  }, [page])
+  }, [eventId, page])
 
   function signOut() {
     auth.signOut()
@@ -139,7 +143,9 @@ function App() {
       )}
       <main id="main-content" tabIndex={-1} ref={mainRef}>
         {page === '/events' ? (
-          <EventsPage />
+          <EventsPage search={eventSearch} setSearch={setEventSearch} />
+        ) : eventId ? (
+          <EventDetailsPage key={eventId} eventId={eventId} />
         ) : page === '/organizer/events' ? (
           auth.checking ? (
             <p className="empty-state" role="status">
