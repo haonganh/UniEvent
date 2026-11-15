@@ -6,6 +6,7 @@ const User = require('./models/User')
 const express = require('express');
 const mongoose = require('mongoose');
 const Event = require('./models/Event');
+const eventRoutes = require('./routes/events');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -27,6 +28,8 @@ app.get('/api/events', async (req, res) => {
     res.status(500).json({ message: 'Unable to load events.' });
   }
 });
+app.use('/api/events', eventRoutes);
+
 app.post('/api/auth/register', async (req, res) => {
   const { name, email, password } = req.body ?? {}
 
@@ -154,6 +157,18 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
 });
 app.get('/api/organizer/access', requireAuth, requireRole('ORGANIZER'), (req, res) => {
   res.json({ access: 'granted' });
+});
+
+app.get('/api/organizer/events', requireAuth, requireRole('ORGANIZER'), async (req, res) => {
+  try {
+    const events = await Event.find({ organizerId: req.auth.userId })
+      .sort({ startAt: 1, _id: 1 })
+      .lean();
+    return res.json(events);
+  } catch (error) {
+    console.error('Unable to load organizer events:', error.name);
+    return res.status(500).json({ message: 'Unable to load your events.' });
+  }
 });
 
 async function start() {
