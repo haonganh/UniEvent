@@ -205,6 +205,56 @@ a.organizer-side-link:hover {
   flex-wrap: wrap;
 }
 
+.attendance-overview {
+  max-width: 760px;
+}
+
+.attendance-actions {
+  margin-bottom: 16px;
+}
+
+.attendance-panel {
+  border-top: 3px solid var(--blue);
+}
+
+.attendance-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+
+.attendance-metrics > div {
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: 12px;
+}
+
+.attendance-metrics dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.attendance-metrics dd {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: clamp(24px, 4vw, 34px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.attendance-progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: var(--blue);
+}
+
+.attendance-caption {
+  margin: 9px 0 0;
+  font-size: 14px;
+}
+
 .organizer-form fieldset {
   min-inline-size: 0;
   padding: 0;

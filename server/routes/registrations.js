@@ -121,6 +121,37 @@ function handleRegistration(operation, successStatus) {
 router.post('/:eventId/registrations', attendeeOnly, handleRegistration(register, 201));
 router.delete('/:eventId/registration', attendeeOnly, handleRegistration(cancel, 200));
 
+router.get('/:eventId/stats', organizerOnly, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { eventId } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(eventId)) {
+    return res.status(404).json({ message: 'Event not found.' });
+  }
+
+  try {
+    const event = await Event.exists({ _id: eventId, organizerId: req.auth.userId });
+    if (!event) return res.status(404).json({ message: 'Event not found.' });
+
+    const [counts] = await Registration.aggregate([
+      { $match: { eventId: event._id, status: { $in: ['CONFIRMED', 'CHECKED_IN'] } } },
+      { $group: {
+        _id: null,
+        activeRegistrations: { $sum: 1 },
+        checkedIn: { $sum: { $cond: [{ $eq: ['$status', 'CHECKED_IN'] }, 1, 0] } },
+      } },
+    ]);
+    const { activeRegistrations, checkedIn } = counts ?? { activeRegistrations: 0, checkedIn: 0 };
+    return res.json({
+      activeRegistrations,
+      checkedIn,
+      attendanceRate: activeRegistrations ? Math.round(100 * checkedIn / activeRegistrations) : 0,
+    });
+  } catch (error) {
+    console.error('Unable to load attendance statistics:', error.name);
+    return res.status(500).json({ message: 'Unable to load attendance statistics. Try again.' });
+  }
+});
+
 router.post('/:eventId/checkins', organizerOnly, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const { eventId } = req.params;
