@@ -215,4 +215,39 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     assert.equal((await request('DELETE', event.id, first)).status, 200);
     assert.equal((await checkIn(event, created.body.ticketCode, organizer)).status, 404);
   });
+
+  await t.test('attendance stats are private, event-specific and exclude cancellations', async () => {
+    const event = await makeEvent({ capacity: 2 });
+    const other = await makeEvent({ organizerId: first._id });
+    async function stats(target, user) {
+      const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + target.id + '/stats', {
+        headers: user ? { Authorization: 'Bearer ' + token(user) } : {},
+        signal: AbortSignal.timeout(5000),
+      });
+      return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+    }
+
+    assert.equal((await stats(event)).status, 401);
+    assert.equal((await stats(event, first)).status, 403);
+    assert.equal((await stats(other, organizer)).status, 404);
+    assert.deepEqual(await stats(event, organizer), {
+      status: 200,
+      body: { activeRegistrations: 0, checkedIn: 0, attendanceRate: 0 },
+      cacheControl: 'no-store',
+    });
+
+    const firstTicket = await request('POST', event.id, first);
+    assert.equal(firstTicket.status, 201);
+    assert.equal((await request('POST', event.id, second)).status, 201);
+    assert.equal((await request('POST', other.id, second)).status, 201);
+    assert.equal((await checkIn(event, firstTicket.body.ticketCode, organizer)).status, 200);
+    assert.deepEqual((await stats(event, organizer)).body, {
+      activeRegistrations: 2, checkedIn: 1, attendanceRate: 50,
+    });
+
+    assert.equal((await request('DELETE', event.id, second)).status, 200);
+    assert.deepEqual((await stats(event, organizer)).body, {
+      activeRegistrations: 1, checkedIn: 1, attendanceRate: 100,
+    });
+  });
 });

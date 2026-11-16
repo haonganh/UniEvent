@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import EventForm from './EventForm'
 import CheckInForm from './CheckInForm'
+import AttendanceOverview from './AttendanceOverview'
 import './OrganizerEventsPage.css'
 
 const startsAt = new Intl.DateTimeFormat('en-GB', {
@@ -20,6 +21,7 @@ export default function OrganizerEventsPage({
   const [busyId, setBusyId] = useState(null)
   const [editor, setEditor] = useState(null)
   const [checkInEvent, setCheckInEvent] = useState(null)
+  const [overviewEvent, setOverviewEvent] = useState(null)
   const [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
   const heading = useRef(null)
@@ -45,7 +47,7 @@ export default function OrganizerEventsPage({
 
   useEffect(() => {
     heading.current?.focus()
-  }, [editor, checkInEvent])
+  }, [editor, checkInEvent, overviewEvent])
 
   function refresh() {
     setLoading(true)
@@ -118,7 +120,7 @@ export default function OrganizerEventsPage({
       <aside className="organizer-sidebar">
         <nav aria-label="Organizer navigation">
           <span className="organizer-sidebar-label">Organizer</span>
-          {editor || checkInEvent ? (
+          {editor || checkInEvent || overviewEvent ? (
             <span className="organizer-side-link">My Events</span>
           ) : (
             <a
@@ -143,23 +145,25 @@ export default function OrganizerEventsPage({
         <div className="organizer-heading">
           <div>
             <h1 id="organizer-title" tabIndex={-1} ref={heading}>
-              {checkInEvent
-                ? 'Check in attendees'
-                : editor
-                  ? editor.event
-                    ? 'Edit event'
-                    : 'Create event'
-                  : 'My Events'}
+              {overviewEvent
+                ? 'Event overview'
+                : checkInEvent
+                  ? 'Check in attendees'
+                  : editor
+                    ? editor.event
+                      ? 'Edit event'
+                      : 'Create event'
+                    : 'My Events'}
             </h1>
             <p>
-              {checkInEvent
-                ? checkInEvent.title
+              {overviewEvent || checkInEvent
+                ? (overviewEvent || checkInEvent).title
                 : editor
                   ? 'Set the details attendees will see.'
                   : 'Manage the campus events you organize.'}
             </p>
           </div>
-          {!editor && !checkInEvent && (
+          {!editor && !checkInEvent && !overviewEvent && (
             <button
               type="button"
               className="button button-primary"
@@ -171,7 +175,14 @@ export default function OrganizerEventsPage({
           )}
         </div>
 
-        {checkInEvent ? (
+        {overviewEvent ? (
+          <AttendanceOverview
+            eventId={overviewEvent._id}
+            request={request}
+            onSessionExpired={onSessionExpired}
+            onBack={() => setOverviewEvent(null)}
+          />
+        ) : checkInEvent ? (
           <CheckInForm
             eventId={checkInEvent._id}
             request={request}
@@ -275,6 +286,15 @@ export default function OrganizerEventsPage({
                           </td>
                           <td>
                             <div className="organizer-row-actions">
+                              <button
+                                type="button"
+                                className="button button-secondary button-small"
+                                disabled={!!busyId}
+                                aria-label={'View overview for ' + event.title}
+                                onClick={() => setOverviewEvent(event)}
+                              >
+                                Overview
+                              </button>
                               <button
                                 type="button"
                                 className="button button-secondary button-small"
