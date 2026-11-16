@@ -55,6 +55,19 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
   }
 
+  async function checkIn(event, ticketCode, user) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + event.id + '/checkins', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(user ? { Authorization: 'Bearer ' + token(user) } : {}),
+      },
+      body: JSON.stringify({ ticketCode }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+  }
+
   const date = (minutes) => new Date(Date.now() + minutes * 60000);
   const makeEvent = (fields = {}) => Event.create({
     title: 'Campus workshop',
@@ -161,5 +174,45 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
       assert.equal(await reservedCount(event), 1);
       assert.equal(await Registration.countDocuments({ eventId: event.id, status: 'CONFIRMED' }), 1);
     }
+  });
+
+  await t.test('only the owning Organizer can check in a valid ticket, and simultaneous submissions succeed once', async () => {
+    const event = await makeEvent();
+    const outsider = await User.create({
+      name: 'Other Organizer', email: 'outsider@example.test', passwordHash: 'unused', role: 'ORGANIZER',
+    });
+    const created = await request('POST', event.id, first);
+    assert.equal(created.status, 201);
+    const code = created.body.ticketCode.toLowerCase().replaceAll('-', ' ');
+    assert.equal((await checkIn(event, code)).status, 401);
+    assert.equal((await checkIn(event, code, first)).status, 403);
+    assert.equal((await checkIn(event, code, outsider)).status, 404);
+    assert.equal((await checkIn(event, 'bad', organizer)).status, 400);
+
+    const outcomes = await Promise.all([checkIn(event, code, organizer), checkIn(event, code, organizer)]);
+    assert.deepEqual(outcomes.map((result) => result.status).sort(), [200, 409]);
+    const success = outcomes.find((result) => result.status === 200);
+    assert.equal(success.body.status, 'CHECKED_IN');
+    assert.equal(success.body.eventId, event.id);
+    assert.equal(success.body.attendeeName, first.name);
+    assert.equal(success.body.ticketCodeHash, undefined);
+    assert.equal(success.cacheControl, 'no-store');
+    const record = await Registration.findById(created.body._id).lean();
+    assert.equal(record.checkedInAt.toISOString(), success.body.checkedInAt);
+    assert.equal(await reservedCount(event), 1);
+    assert.equal((await request('DELETE', event.id, first)).status, 409);
+    const ticket = (await myTickets(first)).body.find(({ _id }) => _id === created.body._id);
+    assert.equal(ticket.status, 'CHECKED_IN');
+    assert.equal(ticket.ticketCode, null);
+  });
+
+  await t.test('tickets for another event and cancelled tickets are rejected', async () => {
+    const event = await makeEvent();
+    const other = await makeEvent();
+    const created = await request('POST', event.id, first);
+    assert.equal(created.status, 201);
+    assert.equal((await checkIn(other, created.body.ticketCode, organizer)).status, 404);
+    assert.equal((await request('DELETE', event.id, first)).status, 200);
+    assert.equal((await checkIn(event, created.body.ticketCode, organizer)).status, 404);
   });
 });

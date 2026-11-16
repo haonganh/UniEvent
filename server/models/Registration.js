@@ -6,6 +6,7 @@ const registrationSchema = new mongoose.Schema({
   status: { type: String, enum: ['CONFIRMED', 'CANCELLED', 'CHECKED_IN'], required: true },
   registeredAt: { type: Date, required: true },
   cancelledAt: { type: Date, default: null },
+  checkedInAt: { type: Date, default: null },
   ticketNonce: { type: String, select: false },
   ticketCodeHash: { type: String, select: false },
 }, { timestamps: true });

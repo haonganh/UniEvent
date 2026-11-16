@@ -9,6 +9,7 @@ const { issueTicket, ticketCodeFor, hashTicketCode } = require('../lib/ticketCod
 const router = Router();
 const myRegistrationsRouter = Router();
 const attendeeOnly = [requireAuth, requireRole('ATTENDEE')];
+const organizerOnly = [requireAuth, requireRole('ORGANIZER')];
 
 class RegistrationError extends Error {
   constructor(status, message) {
@@ -119,6 +120,57 @@ function handleRegistration(operation, successStatus) {
 
 router.post('/:eventId/registrations', attendeeOnly, handleRegistration(register, 201));
 router.delete('/:eventId/registration', attendeeOnly, handleRegistration(cancel, 200));
+
+router.post('/:eventId/checkins', organizerOnly, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { eventId } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(eventId)) {
+    return res.status(404).json({ message: 'Event not found.' });
+  }
+  const { ticketCode } = req.body ?? {};
+  if (typeof ticketCode !== 'string' || ticketCode.length > 64 ||
+      !/^[a-f\d]{16}$/i.test(ticketCode.replace(/[-\s]/g, ''))) {
+    return res.status(400).json({ message: 'Enter a valid ticket code.' });
+  }
+
+  try {
+    if (!await Event.exists({ _id: eventId, organizerId: req.auth.userId })) {
+      return res.status(404).json({ message: 'Event not found.' });
+    }
+    const ticket = { eventId, ticketCodeHash: hashTicketCode(ticketCode) };
+    const notFound = () => res.status(404).json({ message: 'No active ticket with this code was found for this event.' });
+    const alreadyCheckedIn = () => res.status(409).json({ message: 'This ticket has already been checked in.' });
+    const registration = await Registration.findOne(ticket)
+      .select('status userId')
+      .populate({ path: 'userId', select: 'name -_id' })
+      .lean();
+    if (!registration) return notFound();
+    if (registration.status === 'CHECKED_IN') return alreadyCheckedIn();
+    if (!registration.userId || registration.status !== 'CONFIRMED') return notFound();
+
+    const checkedInAt = new Date();
+    // Match the original code and status so a competing check-in or cancellation cannot be overwritten.
+    const update = await Registration.updateOne(
+      { ...ticket, _id: registration._id, status: 'CONFIRMED' },
+      { $set: { status: 'CHECKED_IN', checkedInAt }, $unset: { ticketNonce: 1 } },
+      { runValidators: true }
+    );
+    if (!update.modifiedCount) {
+      return await Registration.exists({ ...ticket, status: 'CHECKED_IN' }) ? alreadyCheckedIn() : notFound();
+    }
+
+    return res.json({
+      _id: registration._id,
+      eventId,
+      status: 'CHECKED_IN',
+      checkedInAt,
+      attendeeName: registration.userId.name,
+    });
+  } catch (error) {
+    console.error('Unable to check in attendee:', error.name);
+    return res.status(500).json({ message: 'Unable to check in this attendee. Try again.' });
+  }
+});
 
 myRegistrationsRouter.get('/registrations', attendeeOnly, async (req, res) => {
   res.set('Cache-Control', 'no-store');
