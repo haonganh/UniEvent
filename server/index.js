@@ -7,6 +7,8 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Event = require('./models/Event');
 const eventRoutes = require('./routes/events');
+const { registrationRoutes, myRegistrationsRouter } = require('./routes/registrations');
+const Registration = require('./models/Registration');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -29,6 +31,8 @@ app.get('/api/events', async (req, res) => {
   }
 });
 app.use('/api/events', eventRoutes);
+app.use('/api/events', registrationRoutes);
+app.use('/api/me', myRegistrationsRouter);
 
 app.post('/api/auth/register', async (req, res) => {
   const { name, email, password } = req.body ?? {}
@@ -180,6 +184,7 @@ async function start() {
     throw new Error('JWT_SECRET is not configured in server/.env');
   }
   await mongoose.connect(process.env.MONGODB_URI, { dbName: 'unievent' });
+  await Registration.init();
   app.listen(port, () => {
     console.log(`API running at http://localhost:${port}`);
   });

@@ -1,0 +1,218 @@
+const assert = require('node:assert/strict');
+const { randomUUID, randomBytes } = require('node:crypto');
+const { once } = require('node:events');
+const { test } = require('node:test');
+const mongoose = require('mongoose');
+const jwt = require('jsonwebtoken');
+const app = require('../index');
+const Event = require('../models/Event');
+const Registration = require('../models/Registration');
+const User = require('../models/User');
+
+const port = process.env.UNIEVENT_TEST_MONGODB_PORT;
+test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, async (t) => {
+  assert.match(port, /^\d{1,5}$/);
+  const dbName = 'unievent_test_registration_' + randomUUID().replaceAll('-', '');
+  await mongoose.connect('mongodb://127.0.0.1:' + port, { dbName, serverSelectionTimeoutMS: 4000 });
+  let server;
+  t.after(async () => {
+    try {
+      if (server) await new Promise((resolve) => server.close(resolve));
+      assert.equal(mongoose.connection.name, dbName);
+      await mongoose.connection.dropDatabase();
+    } finally {
+      await mongoose.disconnect();
+    }
+  });
+
+  await Registration.init();
+  const secret = randomBytes(32).toString('hex');
+  process.env.JWT_SECRET = secret;
+  const [first, second, organizer] = await User.create([
+    { name: 'First', email: 'first@example.test', passwordHash: 'unused', role: 'ATTENDEE' },
+    { name: 'Second', email: 'second@example.test', passwordHash: 'unused', role: 'ATTENDEE' },
+    { name: 'Organizer', email: 'organizer@example.test', passwordHash: 'unused', role: 'ORGANIZER' },
+  ]);
+  const token = (user) => jwt.sign({}, secret, { subject: user.id, expiresIn: '1h' });
+
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  async function request(method, id, user) {
+    const suffix = method === 'POST' ? '/registrations' : '/registration';
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + id + suffix, {
+      method,
+      headers: user ? { Authorization: 'Bearer ' + token(user) } : {},
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.json() };
+  }
+
+  async function myTickets(user) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/me/registrations', {
+      headers: user ? { Authorization: 'Bearer ' + token(user) } : {},
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+  }
+
+  async function checkIn(event, ticketCode, user) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + event.id + '/checkins', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(user ? { Authorization: 'Bearer ' + token(user) } : {}),
+      },
+      body: JSON.stringify({ ticketCode }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+  }
+
+  const date = (minutes) => new Date(Date.now() + minutes * 60000);
+  const makeEvent = (fields = {}) => Event.create({
+    title: 'Campus workshop',
+    description: 'A temporary event for API testing.',
+    mode: 'OFFLINE',
+    location: 'Room B201',
+    startAt: date(60),
+    endAt: date(120),
+    registrationDeadline: date(30),
+    capacity: 1,
+    organizerId: organizer._id,
+    ...fields,
+  });
+  const reservedCount = async (event) => (await Event.findById(event.id).lean()).reservedCount;
+
+  await t.test('only an attendee can register and hidden or missing events are unavailable', async () => {
+    const hidden = await makeEvent({ status: 'HIDDEN' });
+    assert.equal((await request('POST', hidden.id)).status, 401);
+    assert.equal((await request('POST', hidden.id, organizer)).status, 403);
+    assert.equal((await request('POST', hidden.id, first)).status, 404);
+    assert.equal((await request('POST', 'bad-id', first)).status, 404);
+    assert.equal(await reservedCount(hidden), 0);
+  });
+
+  await t.test('rejects full, duplicate and closed registrations; reuses cancelled records', async () => {
+    const event = await makeEvent();
+    const created = await request('POST', event.id, first);
+    assert.equal(created.status, 201);
+    assert.equal(created.body.status, 'CONFIRMED');
+    assert.match(created.body.ticketCode, /^[A-F0-9]{4}(?:-[A-F0-9]{4}){3}$/);
+    assert.equal(await reservedCount(event), 1);
+    assert.match((await request('POST', event.id, first)).body.message, /already registered/);
+    const full = await request('POST', event.id, second);
+    assert.equal(full.status, 409);
+    assert.match(full.body.message, /full/);
+    assert.equal((await request('DELETE', event.id, second)).status, 404);
+    const cancelled = await request('DELETE', event.id, first);
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.status, 'CANCELLED');
+    assert.equal(cancelled.body.ticketCode, null);
+    assert.equal((await request('DELETE', event.id, first)).status, 404);
+    assert.equal(await reservedCount(event), 0);
+    const again = await request('POST', event.id, first);
+    assert.equal(again.status, 201);
+    assert.equal(again.body._id, created.body._id);
+    assert.notEqual(again.body.ticketCode, created.body.ticketCode);
+    assert.equal(again.body.cancelledAt, null);
+    assert.equal(await Registration.countDocuments({ eventId: event.id }), 1);
+    assert.equal(await reservedCount(event), 1);
+    const closed = await makeEvent({ registrationDeadline: date(-1) });
+    assert.equal((await request('POST', closed.id, first)).status, 409);
+    assert.equal(await reservedCount(closed), 0);
+  });
+
+  await t.test('My Tickets returns only the current attendee tickets and never exposes stored ticket fields', async () => {
+    const event = await makeEvent({ capacity: 2 });
+    const created = await request('POST', event.id, first);
+    const other = await request('POST', event.id, second);
+    assert.equal(created.status, 201);
+    assert.equal(other.status, 201);
+    const mine = await myTickets(first);
+    assert.equal(mine.status, 200);
+    assert.equal(mine.cacheControl, 'no-store');
+    const sameEvent = mine.body.filter((ticket) => ticket.eventId === event.id);
+    assert.equal(sameEvent.length, 1);
+    assert.equal(sameEvent[0]._id, created.body._id);
+    assert.equal(sameEvent[0].ticketCode, created.body.ticketCode);
+    assert.equal(sameEvent[0].event.title, event.title);
+    assert.equal(sameEvent[0].ticketCodeHash, undefined);
+    assert.equal(sameEvent[0].ticketNonce, undefined);
+    const inDb = await Registration.findById(created.body._id).select('+ticketCodeHash').lean();
+    assert.equal(inDb.ticketCodeHash, require('../lib/ticketCode').hashTicketCode(created.body.ticketCode));
+    assert.equal((await myTickets()).status, 401);
+    assert.equal((await myTickets(organizer)).status, 403);
+    assert.equal((await request('DELETE', event.id, first)).status, 200);
+    const cancelled = (await myTickets(first)).body.find((ticket) => ticket._id === created.body._id);
+    assert.equal(cancelled.status, 'CANCELLED');
+    assert.equal(cancelled.ticketCode, null);
+    assert.equal(cancelled.event.location, null);
+    const cancelledInDb = await Registration.findById(created.body._id).select('+ticketNonce +ticketCodeHash').lean();
+    assert.equal(cancelledInDb.ticketCodeHash, undefined);
+    assert.equal(cancelledInDb.ticketNonce, undefined);
+  });
+
+  await t.test('can cancel before start after hiding, but not after start', async () => {
+    const hidden = await makeEvent();
+    assert.equal((await request('POST', hidden.id, first)).status, 201);
+    await Event.updateOne({ _id: hidden.id }, { status: 'HIDDEN' });
+    assert.equal((await request('DELETE', hidden.id, first)).status, 200);
+    assert.equal(await reservedCount(hidden), 0);
+
+    const started = await makeEvent();
+    assert.equal((await request('POST', started.id, first)).status, 201);
+    await Event.updateOne({ _id: started.id }, { startAt: date(-1) });
+    assert.equal((await request('DELETE', started.id, first)).status, 409);
+    assert.equal(await reservedCount(started), 1);
+  });
+
+  await t.test('simultaneous requests cannot take the same last seat or double-book a user', async () => {
+    for (const [capacity, competitor] of [[1, second], [2, first]]) {
+      const event = await makeEvent({ capacity });
+      const responses = await Promise.all([request('POST', event.id, first), request('POST', event.id, competitor)]);
+      assert.deepEqual(responses.map((result) => result.status).sort(), [201, 409]);
+      assert.equal(await reservedCount(event), 1);
+      assert.equal(await Registration.countDocuments({ eventId: event.id, status: 'CONFIRMED' }), 1);
+    }
+  });
+
+  await t.test('only the owning Organizer can check in a valid ticket, and simultaneous submissions succeed once', async () => {
+    const event = await makeEvent();
+    const outsider = await User.create({
+      name: 'Other Organizer', email: 'outsider@example.test', passwordHash: 'unused', role: 'ORGANIZER',
+    });
+    const created = await request('POST', event.id, first);
+    assert.equal(created.status, 201);
+    const code = created.body.ticketCode.toLowerCase().replaceAll('-', ' ');
+    assert.equal((await checkIn(event, code)).status, 401);
+    assert.equal((await checkIn(event, code, first)).status, 403);
+    assert.equal((await checkIn(event, code, outsider)).status, 404);
+    assert.equal((await checkIn(event, 'bad', organizer)).status, 400);
+
+    const outcomes = await Promise.all([checkIn(event, code, organizer), checkIn(event, code, organizer)]);
+    assert.deepEqual(outcomes.map((result) => result.status).sort(), [200, 409]);
+    const success = outcomes.find((result) => result.status === 200);
+    assert.equal(success.body.status, 'CHECKED_IN');
+    assert.equal(success.body.eventId, event.id);
+    assert.equal(success.body.attendeeName, first.name);
+    assert.equal(success.body.ticketCodeHash, undefined);
+    assert.equal(success.cacheControl, 'no-store');
+    const record = await Registration.findById(created.body._id).lean();
+    assert.equal(record.checkedInAt.toISOString(), success.body.checkedInAt);
+    assert.equal(await reservedCount(event), 1);
+    assert.equal((await request('DELETE', event.id, first)).status, 409);
+    const ticket = (await myTickets(first)).body.find(({ _id }) => _id === created.body._id);
+    assert.equal(ticket.status, 'CHECKED_IN');
+    assert.equal(ticket.ticketCode, null);
+  });
+
+  await t.test('tickets for another event and cancelled tickets are rejected', async () => {
+    const event = await makeEvent();
+    const other = await makeEvent();
+    const created = await request('POST', event.id, first);
+    assert.equal(created.status, 201);
+    assert.equal((await checkIn(other, created.body.ticketCode, organizer)).status, 404);
+    assert.equal((await request('DELETE', event.id, first)).status, 200);
+    assert.equal((await checkIn(event, created.body.ticketCode, organizer)).status, 404);
+  });
+});

@@ -50,3 +50,23 @@ Edits use the same field rules as event creation. Capacity cannot fall below the
 1. Send `GET http://127.0.0.1:3000/api/events` and copy the `_id` of a published event.
 2. Send `GET http://127.0.0.1:3000/api/events/<eventId>` with **No Auth**. Expect `200 OK` and one event object with its schedule, venue, capacity, registration deadline, and `organizerName`. The name is `null` if the event has no Organizer account.
 3. Use the ID of a hidden event or an unknown ID. Both return `404 Not Found`.
+
+## Register and cancel in Postman
+
+Sign in as an **Attendee** and use the Bearer token. Use the ID of a published event whose registration deadline is in the future. These requests require no body.
+
+| Request | Expected result |
+| --- | --- |
+| `POST /api/events/:eventId/registrations` | `201 Created`, with the registration ID and `CONFIRMED` status |
+| Repeat the same POST | `409 Conflict`; the seat count stays unchanged |
+| `DELETE /api/events/:eventId/registration` before the event starts | `200 OK` with `CANCELLED` status; a seat becomes available |
+| Repeat the POST after cancelling, while booking is still open | `201 Created` with the same registration ID |
+| Try to register for a full event or after the deadline | `409 Conflict` |
+
+Use `GET /api/events/:eventId` to check `reservedCount` after each change. An Organizer token returns `403 Forbidden`.
+
+After registration, the response contains `ticketCode`. Send `GET /api/me/registrations` with the same Attendee token to see their registrations and event summaries. Confirmed registrations show the same code. Cancelling invalidates the code, and registering again issues a new one. Registrations created before ticket issuance show no code; cancel and re-register if registration is still open and a seat is available.
+
+Keep the ticket signing key stable across deploys. Set a separate stable `TICKET_SECRET` before issuing production tickets if JWT keys will rotate; otherwise ticket issuance uses `JWT_SECRET`. Changing the effective ticket key prevents the API from displaying previously issued codes.
+
+Registration writes need MongoDB transactions. Atlas supports them; a standalone local MongoDB server does not. To run the registration integration tests against a local replica set, set `UNIEVENT_TEST_MONGODB_PORT` to its port and run `npm test`. The suite creates and removes a temporary database on that loopback server.

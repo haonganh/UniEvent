@@ -160,6 +160,7 @@ a.organizer-side-link:hover {
 
 .organizer-row-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
 }
 
@@ -184,6 +185,24 @@ a.organizer-side-link:hover {
 
 .organizer-form {
   max-width: 680px;
+}
+
+.check-in-form {
+  max-width: 520px;
+  border-top: 3px solid var(--blue);
+}
+
+.check-in-form input {
+  font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: 0.06em;
+}
+
+.check-in-result {
+  margin-bottom: 16px;
+}
+
+.check-in-form .organizer-form-actions {
+  flex-wrap: wrap;
 }
 
 .organizer-form fieldset {

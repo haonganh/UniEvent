@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import EventForm from './EventForm'
+import CheckInForm from './CheckInForm'
 import './OrganizerEventsPage.css'
 
 const startsAt = new Intl.DateTimeFormat('en-GB', {
@@ -18,6 +19,7 @@ export default function OrganizerEventsPage({
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState(null)
   const [editor, setEditor] = useState(null)
+  const [checkInEvent, setCheckInEvent] = useState(null)
   const [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
   const heading = useRef(null)
@@ -43,7 +45,7 @@ export default function OrganizerEventsPage({
 
   useEffect(() => {
     heading.current?.focus()
-  }, [editor])
+  }, [editor, checkInEvent])
 
   function refresh() {
     setLoading(true)
@@ -116,7 +118,7 @@ export default function OrganizerEventsPage({
       <aside className="organizer-sidebar">
         <nav aria-label="Organizer navigation">
           <span className="organizer-sidebar-label">Organizer</span>
-          {editor ? (
+          {editor || checkInEvent ? (
             <span className="organizer-side-link">My Events</span>
           ) : (
             <a
@@ -141,19 +143,23 @@ export default function OrganizerEventsPage({
         <div className="organizer-heading">
           <div>
             <h1 id="organizer-title" tabIndex={-1} ref={heading}>
-              {editor
-                ? editor.event
-                  ? 'Edit event'
-                  : 'Create event'
-                : 'My Events'}
+              {checkInEvent
+                ? 'Check in attendees'
+                : editor
+                  ? editor.event
+                    ? 'Edit event'
+                    : 'Create event'
+                  : 'My Events'}
             </h1>
             <p>
-              {editor
-                ? 'Set the details attendees will see.'
-                : 'Manage the campus events you organize.'}
+              {checkInEvent
+                ? checkInEvent.title
+                : editor
+                  ? 'Set the details attendees will see.'
+                  : 'Manage the campus events you organize.'}
             </p>
           </div>
-          {!editor && (
+          {!editor && !checkInEvent && (
             <button
               type="button"
               className="button button-primary"
@@ -165,7 +171,14 @@ export default function OrganizerEventsPage({
           )}
         </div>
 
-        {editor ? (
+        {checkInEvent ? (
+          <CheckInForm
+            eventId={checkInEvent._id}
+            request={request}
+            onSessionExpired={onSessionExpired}
+            onBack={() => setCheckInEvent(null)}
+          />
+        ) : editor ? (
           <EventForm
             event={editor.event}
             onSave={save}
@@ -262,6 +275,17 @@ export default function OrganizerEventsPage({
                           </td>
                           <td>
                             <div className="organizer-row-actions">
+                              <button
+                                type="button"
+                                className="button button-secondary button-small"
+                                disabled={!!busyId}
+                                aria-label={
+                                  'Check in attendees for ' + event.title
+                                }
+                                onClick={() => setCheckInEvent(event)}
+                              >
+                                Check in
+                              </button>
                               <button
                                 type="button"
                                 className="button button-secondary button-small"

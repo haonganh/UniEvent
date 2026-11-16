@@ -17,6 +17,7 @@ Vite forwards /api requests to http://localhost:3000 using vite.config.js.
 - /#/events/:eventId: public event details, local schedule, venue or joining information, and registration deadline.
 - /#/sign-in: email/password sign-in.
 - /#/create-account: student registration with password confirmation.
+- /#/my-tickets: Attendee registration history, ticket codes and cancellation.
 - /#/organizer/events: Organizer event list, create and edit forms, and visibility controls.
 
 Sign in with an Organizer account and select **My Events**. Creating an event publishes it immediately. Use **Edit** to update its details or **Hide** to remove it from the public list. Hidden events remain in **My Events** and can be published again. The form uses the device time zone and sends dates to the API in UTC.

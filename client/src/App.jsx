@@ -4,6 +4,7 @@ import { useAuth } from './hooks/useAuth'
 import AuthPage from './pages/AuthPage'
 import EventsPage from './pages/EventsPage'
 import EventDetailsPage from './pages/EventDetailsPage'
+import MyTicketsPage from './pages/MyTicketsPage'
 import OrganizerEventsPage from './pages/OrganizerEventsPage'
 import './App.css'
 
@@ -13,11 +14,13 @@ const pageTitles = {
   '/create-account': 'Create account',
   '/events': 'Campus events',
   '/organizer/events': 'My Events',
+  '/my-tickets': 'My Tickets',
 }
 
 function App() {
   const [page, setPage] = useState(currentPage)
   const [eventSearch, setEventSearch] = useState('')
+  const [afterSignIn, setAfterSignIn] = useState('')
   const [notice, setNotice] = useState('')
   const [registeredEmail, setRegisteredEmail] = useState('')
   const mainRef = useRef(null)
@@ -83,6 +86,14 @@ function App() {
                     My Events
                   </a>
                 )}
+                {auth.user.role === 'ATTENDEE' && (
+                  <a
+                    href="#/my-tickets"
+                    aria-current={page === '/my-tickets' ? 'page' : undefined}
+                  >
+                    My Tickets
+                  </a>
+                )}
                 <span className="account-name">
                   <span className="account-avatar" aria-hidden="true">
                     {auth.user.name.charAt(0).toUpperCase()}
@@ -145,7 +156,45 @@ function App() {
         {page === '/events' ? (
           <EventsPage search={eventSearch} setSearch={setEventSearch} />
         ) : eventId ? (
-          <EventDetailsPage key={eventId} eventId={eventId} />
+          <EventDetailsPage
+            key={eventId}
+            eventId={eventId}
+            auth={auth}
+            onSignIn={() => setAfterSignIn(page)}
+          />
+        ) : page === '/my-tickets' ? (
+          auth.checking ? (
+            <p className="empty-state" role="status">
+              Checking session...
+            </p>
+          ) : auth.user?.role === 'ATTENDEE' ? (
+            <MyTicketsPage
+              key={auth.user.id}
+              request={auth.request}
+              onSessionExpired={auth.expireSession}
+            />
+          ) : (
+            <section className="empty-state">
+              <h1>
+                {auth.user
+                  ? 'Attendee access required'
+                  : 'Sign in to see your tickets'}
+              </h1>
+              {auth.user ? (
+                <a href="#/events" className="button button-primary">
+                  Explore events
+                </a>
+              ) : (
+                <a
+                  href="#/sign-in"
+                  className="button button-primary"
+                  onClick={() => setAfterSignIn('/my-tickets')}
+                >
+                  Sign in
+                </a>
+              )}
+            </section>
+          )
         ) : page === '/organizer/events' ? (
           auth.checking ? (
             <p className="empty-state" role="status">
@@ -187,7 +236,8 @@ function App() {
             }}
             onSignedIn={(user) => {
               setNotice('Welcome back, ' + user.name + '.')
-              window.location.hash = '/events'
+              window.location.hash = afterSignIn || '/events'
+              setAfterSignIn('')
             }}
           />
         ) : (

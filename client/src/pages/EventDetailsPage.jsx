@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiRequest } from '../lib/api'
+import { useCurrentTime } from '../hooks/useCurrentTime'
 import './EventDetailsPage.css'
 
 const scheduleFormat = new Intl.DateTimeFormat('en-GB', {
@@ -15,10 +16,14 @@ function EventTime({ value }) {
   return <time dateTime={value}>{scheduleFormat.format(date)}</time>
 }
 
-export default function EventDetailsPage({ eventId }) {
+export default function EventDetailsPage({ eventId, auth, onSignIn }) {
   const [event, setEvent] = useState(null)
   const [error, setError] = useState(null)
   const [retry, setRetry] = useState(0)
+  const [booking, setBooking] = useState(false)
+  const [bookedBy, setBookedBy] = useState(null)
+  const [bookingError, setBookingError] = useState('')
+  const now = useCurrentTime()
 
   useEffect(() => {
     let active = true
@@ -44,6 +49,31 @@ export default function EventDetailsPage({ eventId }) {
     : 0
   const starts = event?.startAt ? new Date(event.startAt) : null
   const showDate = starts && Number.isFinite(starts.getTime())
+  const registrationOpen =
+    Date.parse(event?.registrationDeadline) > now &&
+    Date.parse(event?.startAt) > now
+  const booked = Boolean(bookedBy && bookedBy === auth.user?.id)
+
+  async function register() {
+    if (booking || booked) return
+    setBooking(true)
+    setBookingError('')
+    try {
+      await auth.request('/events/' + eventId + '/registrations', {
+        method: 'POST',
+      })
+      setBookedBy(auth.user.id)
+      setEvent((current) => ({
+        ...current,
+        reservedCount: (current.reservedCount ?? 0) + 1,
+      }))
+    } catch (failure) {
+      if (failure.status === 401) auth.expireSession()
+      else setBookingError(failure.message)
+    } finally {
+      setBooking(false)
+    }
+  }
 
   return (
     <section className="event-view">
@@ -140,6 +170,44 @@ export default function EventDetailsPage({ eventId }) {
                   <EventTime value={event.registrationDeadline} />
                 </dd>
               </dl>
+              <div className="event-view-register-actions">
+                {booked ? (
+                  <p role="status">Registration confirmed.</p>
+                ) : !registrationOpen ? (
+                  <p>Registration is closed.</p>
+                ) : available === 0 ? (
+                  <p>This event is full.</p>
+                ) : auth.checking ? (
+                  <p role="status">Checking session…</p>
+                ) : !auth.user ? (
+                  <a
+                    className="button button-primary"
+                    href="#/sign-in"
+                    onClick={onSignIn}
+                  >
+                    Sign in to register
+                  </a>
+                ) : auth.user.role === 'ATTENDEE' ? (
+                  <button
+                    className="button button-primary"
+                    type="button"
+                    disabled={booking}
+                    onClick={register}
+                  >
+                    {booking ? 'Registering…' : 'Register for event'}
+                  </button>
+                ) : (
+                  <p>Only attendees can register.</p>
+                )}
+                {bookingError && (
+                  <p className="form-error" role="alert">
+                    {bookingError}
+                  </p>
+                )}
+                {auth.user?.role === 'ATTENDEE' && (
+                  <a href="#/my-tickets">View My Tickets</a>
+                )}
+              </div>
             </aside>
           </div>
         </>

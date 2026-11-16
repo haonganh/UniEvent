@@ -115,6 +115,16 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.event-view-register-actions {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 18px;
+}
+.event-view-register-actions p {
+  margin: 0;
+}
 .event-view-registration {
   border: 1px solid var(--line);
   border-top: 3px solid var(--blue);
