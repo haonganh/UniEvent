@@ -44,3 +44,9 @@ Expect `201 Created` with the event, its generated ID, and the Organizer's ID. N
 4. Repeat the edit with a different Organizer's token. Expect `404 Not Found`, the same response as for a nonexistent event. An Attendee token returns `403 Forbidden`.
 
 Edits use the same field rules as event creation. Capacity cannot fall below the number of reservations. If another update changes the schedule or makes the requested capacity too low before the edit is saved, the API returns `409 Conflict`; reload and try again.
+
+## View public event details in Postman
+
+1. Send `GET http://127.0.0.1:3000/api/events` and copy the `_id` of a published event.
+2. Send `GET http://127.0.0.1:3000/api/events/<eventId>` with **No Auth**. Expect `200 OK` and one event object with its schedule, venue, capacity, registration deadline, and `organizerName`. The name is `null` if the event has no Organizer account.
+3. Use the ID of a hidden event or an unknown ID. Both return `404 Not Found`.
