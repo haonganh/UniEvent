@@ -63,6 +63,10 @@ Sign in as an **Attendee** and use the Bearer token. Use the ID of a published e
 | Repeat the POST after cancelling, while booking is still open | `201 Created` with the same registration ID |
 | Try to register for a full event or after the deadline | `409 Conflict` |
 
-Use `GET /api/events/:eventId` to check `reservedCount` after each change. An Organizer token returns `403 Forbidden`. Ticket codes and My Tickets are added separately.
+Use `GET /api/events/:eventId` to check `reservedCount` after each change. An Organizer token returns `403 Forbidden`.
+
+After registration, the response contains `ticketCode`. Send `GET /api/me/registrations` with the same Attendee token to see their registrations and event summaries. Confirmed registrations show the same code. Cancelling invalidates the code, and registering again issues a new one. Registrations created before ticket issuance show no code; cancel and re-register if registration is still open and a seat is available.
+
+Keep the ticket signing key stable across deploys. Set a separate stable `TICKET_SECRET` before issuing production tickets if JWT keys will rotate; otherwise ticket issuance uses `JWT_SECRET`. Changing the effective ticket key prevents the API from displaying previously issued codes.
 
 Registration writes need MongoDB transactions. Atlas supports them; a standalone local MongoDB server does not. To run the registration integration tests against a local replica set, set `UNIEVENT_TEST_MONGODB_PORT` to its port and run `npm test`. The suite creates and removes a temporary database on that loopback server.

@@ -1,0 +1,113 @@
+.my-tickets {
+  max-width: 1020px;
+  margin: auto;
+  padding: 42px 36px 64px;
+}
+.my-tickets-heading {
+  margin-bottom: 26px;
+}
+.my-tickets-heading h1 {
+  margin-bottom: 8px;
+  font-size: clamp(32px, 4vw, 44px);
+}
+.my-tickets-heading p,
+.my-tickets-empty p {
+  color: var(--muted);
+}
+.my-tickets-empty {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 28px;
+}
+.my-tickets-list {
+  display: grid;
+  gap: 16px;
+}
+.my-ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 0.45fr);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--blue);
+  border-radius: 6px;
+}
+.my-ticket-info,
+.my-ticket-stub {
+  min-width: 0;
+  padding: 20px 24px;
+  overflow-wrap: anywhere;
+}
+.my-ticket-info h2 {
+  margin: 8px 0;
+  font-size: 23px;
+}
+.my-ticket-info p {
+  margin-bottom: 7px;
+  color: var(--muted);
+}
+.my-ticket-status {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #e8f3ed;
+  color: #205640;
+  font-size: 12px;
+  font-weight: 650;
+}
+.my-ticket-status.is-cancelled {
+  background: #edf0f4;
+  color: #48566a;
+}
+.my-ticket-status.is-checked_in {
+  background: var(--sky);
+  color: var(--blue-dark);
+}
+.my-ticket-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+.my-ticket-actions a {
+  font-size: 14px;
+  font-weight: 650;
+}
+.my-ticket-confirm {
+  padding-top: 12px;
+}
+.my-ticket-stub {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  border-left: 1px dashed #a8b8cc;
+  background: var(--sky);
+  border-radius: 0 5px 5px 0;
+}
+.my-ticket-stub p,
+.my-ticket-feedback {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.my-ticket-stub code {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--blue-dark);
+}
+.my-ticket-feedback:empty {
+  display: none;
+}
+@media (max-width: 640px) {
+  .my-tickets {
+    padding-inline: 20px;
+  }
+  .my-ticket {
+    grid-template-columns: 1fr;
+  }
+  .my-ticket-stub {
+    border-left: 0;
+    border-top: 1px dashed #a8b8cc;
+    border-radius: 0 0 5px 0;
+  }
+}

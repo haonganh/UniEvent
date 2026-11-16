@@ -47,6 +47,14 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     return { status: response.status, body: await response.json() };
   }
 
+  async function myTickets(user) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/me/registrations', {
+      headers: user ? { Authorization: 'Bearer ' + token(user) } : {},
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+  }
+
   const date = (minutes) => new Date(Date.now() + minutes * 60000);
   const makeEvent = (fields = {}) => Event.create({
     title: 'Campus workshop',
@@ -76,6 +84,7 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     const created = await request('POST', event.id, first);
     assert.equal(created.status, 201);
     assert.equal(created.body.status, 'CONFIRMED');
+    assert.match(created.body.ticketCode, /^[A-F0-9]{4}(?:-[A-F0-9]{4}){3}$/);
     assert.equal(await reservedCount(event), 1);
     assert.match((await request('POST', event.id, first)).body.message, /already registered/);
     const full = await request('POST', event.id, second);
@@ -85,17 +94,49 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     const cancelled = await request('DELETE', event.id, first);
     assert.equal(cancelled.status, 200);
     assert.equal(cancelled.body.status, 'CANCELLED');
+    assert.equal(cancelled.body.ticketCode, null);
     assert.equal((await request('DELETE', event.id, first)).status, 404);
     assert.equal(await reservedCount(event), 0);
     const again = await request('POST', event.id, first);
     assert.equal(again.status, 201);
     assert.equal(again.body._id, created.body._id);
+    assert.notEqual(again.body.ticketCode, created.body.ticketCode);
     assert.equal(again.body.cancelledAt, null);
     assert.equal(await Registration.countDocuments({ eventId: event.id }), 1);
     assert.equal(await reservedCount(event), 1);
     const closed = await makeEvent({ registrationDeadline: date(-1) });
     assert.equal((await request('POST', closed.id, first)).status, 409);
     assert.equal(await reservedCount(closed), 0);
+  });
+
+  await t.test('My Tickets returns only the current attendee tickets and never exposes stored ticket fields', async () => {
+    const event = await makeEvent({ capacity: 2 });
+    const created = await request('POST', event.id, first);
+    const other = await request('POST', event.id, second);
+    assert.equal(created.status, 201);
+    assert.equal(other.status, 201);
+    const mine = await myTickets(first);
+    assert.equal(mine.status, 200);
+    assert.equal(mine.cacheControl, 'no-store');
+    const sameEvent = mine.body.filter((ticket) => ticket.eventId === event.id);
+    assert.equal(sameEvent.length, 1);
+    assert.equal(sameEvent[0]._id, created.body._id);
+    assert.equal(sameEvent[0].ticketCode, created.body.ticketCode);
+    assert.equal(sameEvent[0].event.title, event.title);
+    assert.equal(sameEvent[0].ticketCodeHash, undefined);
+    assert.equal(sameEvent[0].ticketNonce, undefined);
+    const inDb = await Registration.findById(created.body._id).select('+ticketCodeHash').lean();
+    assert.equal(inDb.ticketCodeHash, require('../lib/ticketCode').hashTicketCode(created.body.ticketCode));
+    assert.equal((await myTickets()).status, 401);
+    assert.equal((await myTickets(organizer)).status, 403);
+    assert.equal((await request('DELETE', event.id, first)).status, 200);
+    const cancelled = (await myTickets(first)).body.find((ticket) => ticket._id === created.body._id);
+    assert.equal(cancelled.status, 'CANCELLED');
+    assert.equal(cancelled.ticketCode, null);
+    assert.equal(cancelled.event.location, null);
+    const cancelledInDb = await Registration.findById(created.body._id).select('+ticketNonce +ticketCodeHash').lean();
+    assert.equal(cancelledInDb.ticketCodeHash, undefined);
+    assert.equal(cancelledInDb.ticketNonce, undefined);
   });
 
   await t.test('can cancel before start after hiding, but not after start', async () => {

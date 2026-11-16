@@ -7,7 +7,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Event = require('./models/Event');
 const eventRoutes = require('./routes/events');
-const registrationRoutes = require('./routes/registrations');
+const { registrationRoutes, myRegistrationsRouter } = require('./routes/registrations');
 const Registration = require('./models/Registration');
 
 const app = express();
@@ -32,6 +32,7 @@ app.get('/api/events', async (req, res) => {
 });
 app.use('/api/events', eventRoutes);
 app.use('/api/events', registrationRoutes);
+app.use('/api/me', myRegistrationsRouter);
 
 app.post('/api/auth/register', async (req, res) => {
   const { name, email, password } = req.body ?? {}

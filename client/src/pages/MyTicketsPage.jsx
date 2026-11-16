@@ -1,0 +1,236 @@
+import { useEffect, useState } from 'react'
+import { useCurrentTime } from '../hooks/useCurrentTime'
+import './MyTicketsPage.css'
+
+const dateFormat = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+const statuses = {
+  CONFIRMED: 'Confirmed',
+  CANCELLED: 'Cancelled',
+  CHECKED_IN: 'Checked in',
+}
+
+function Ticket({ record, onCancel, busy, now }) {
+  const [confirming, setConfirming] = useState(false)
+  const [copyNotice, setCopyNotice] = useState('')
+  const { event, eventId, status, ticketCode } = record
+  const title = event?.title ?? 'Event no longer available'
+  const canCancel =
+    status === 'CONFIRMED' && Date.parse(event?.startAt) > now
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(ticketCode)
+      setCopyNotice('Code copied.')
+    } catch {
+      setCopyNotice('Select the code to copy it.')
+    }
+  }
+
+  return (
+    <article
+      className="my-ticket"
+      aria-labelledby={'ticket-title-' + record._id}
+    >
+      <div className="my-ticket-info">
+        <span className={'my-ticket-status is-' + status.toLowerCase()}>
+          {statuses[status]}
+        </span>
+        <h2 id={'ticket-title-' + record._id}>{title}</h2>
+        {event && (
+          <>
+            <p>
+              <time dateTime={event.startAt}>
+                {dateFormat.format(new Date(event.startAt))}
+              </time>
+            </p>
+            <p>
+              {event.location ||
+                (event.mode === 'ONLINE' ? 'Online' : 'On campus')}
+            </p>
+          </>
+        )}
+        {(event?.isPublic || canCancel) && (
+          <div className="my-ticket-actions">
+            {event?.isPublic && <a href={'#/events/' + eventId}>View event</a>}
+            {canCancel && !confirming && (
+              <button
+                className="button button-secondary button-small"
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirming(true)}
+              >
+                Cancel registration
+              </button>
+            )}
+          </div>
+        )}
+        {canCancel && confirming && (
+          <div className="my-ticket-confirm">
+            <p>Cancel your registration for this event?</p>
+            <div className="my-ticket-actions">
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={busy}
+                onClick={() => setConfirming(false)}
+              >
+                Keep ticket
+              </button>
+              <button
+                type="button"
+                className="button button-primary button-small"
+                disabled={busy}
+                onClick={async () => {
+                  if (await onCancel(record)) {
+                    setConfirming(false)
+                    setCopyNotice('')
+                  }
+                }}
+              >
+                {busy ? 'Cancelling…' : 'Confirm cancellation'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="my-ticket-stub">
+        <p>{status === 'CONFIRMED' ? 'Ticket code' : 'Ticket status'}</p>
+        {status === 'CONFIRMED' && ticketCode ? (
+          <>
+            <code>{ticketCode}</code>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              aria-label={'Copy code for ' + title}
+              onClick={copy}
+            >
+              Copy code
+            </button>
+            <span className="my-ticket-feedback" role="status">
+              {copyNotice}
+            </span>
+          </>
+        ) : (
+          <strong>
+            {status === 'CONFIRMED' ? 'Code unavailable' : statuses[status]}
+          </strong>
+        )}
+      </div>
+    </article>
+  )
+}
+
+export default function MyTicketsPage({ request, onSessionExpired }) {
+  const [tickets, setTickets] = useState(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busyId, setBusyId] = useState('')
+  const [retry, setRetry] = useState(0)
+  const now = useCurrentTime()
+
+  useEffect(() => {
+    let active = true
+    request('/me/registrations')
+      .then((records) => {
+        if (active) setTickets(records)
+      })
+      .catch((failure) => {
+        if (!active) return
+        if (failure.status === 401) onSessionExpired()
+        else setError(failure.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [request, onSessionExpired, retry])
+
+  async function cancel(ticket) {
+    setBusyId(ticket._id)
+    setError('')
+    setNotice('')
+    try {
+      const updated = await request(
+        '/events/' + ticket.eventId + '/registration',
+        { method: 'DELETE' },
+      )
+      setTickets((current) =>
+        current.map((record) =>
+          record._id === ticket._id
+            ? {
+                ...record,
+                ...updated,
+                event: record.event
+                  ? { ...record.event, location: null }
+                  : null,
+              }
+            : record,
+        ),
+      )
+      setNotice('Registration cancelled.')
+      return true
+    } catch (failure) {
+      if (failure.status === 401) onSessionExpired()
+      else setError(failure.message)
+      return false
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  return (
+    <section className="my-tickets" aria-labelledby="my-tickets-title">
+      <header className="my-tickets-heading">
+        <h1 id="my-tickets-title">My Tickets</h1>
+        <p>View your ticket codes and manage your event registrations.</p>
+      </header>
+      {notice && (
+        <p className="organizer-notice" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      {tickets === null ? (
+        error ? (
+          <button
+            className="button button-secondary"
+            onClick={() => {
+              setError('')
+              setRetry((n) => n + 1)
+            }}
+          >
+            Try again
+          </button>
+        ) : (
+          <p role="status">Loading your tickets…</p>
+        )
+      ) : tickets.length === 0 ? (
+        <div className="my-tickets-empty">
+          <h2>No tickets yet</h2>
+          <p>Register for a campus event to get your first ticket.</p>
+          <a className="button button-primary" href="#/events">
+            Explore events
+          </a>
+        </div>
+      ) : (
+        <div className="my-tickets-list">
+          {tickets.map((ticket) => (
+            <Ticket
+              key={ticket._id}
+              record={ticket}
+              onCancel={cancel}
+              busy={Boolean(busyId)}
+              now={now}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}

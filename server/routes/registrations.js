@@ -4,8 +4,10 @@ const Event = require('../models/Event');
 const Registration = require('../models/Registration');
 const requireAuth = require('../middleware/requireAuth');
 const requireRole = require('../middleware/requireRole');
+const { issueTicket, ticketCodeFor, hashTicketCode } = require('../lib/ticketCode');
 
 const router = Router();
+const myRegistrationsRouter = Router();
 const attendeeOnly = [requireAuth, requireRole('ATTENDEE')];
 
 class RegistrationError extends Error {
@@ -17,7 +19,11 @@ class RegistrationError extends Error {
 
 function registrationResponse(registration) {
   const { _id, eventId, status, registeredAt, cancelledAt } = registration;
-  return { _id, eventId, status, registeredAt, cancelledAt };
+  const candidate = status === 'CONFIRMED' && registration.ticketNonce
+    ? ticketCodeFor(registration.ticketNonce)
+    : null;
+  const ticketCode = candidate && hashTicketCode(candidate) === registration.ticketCodeHash ? candidate : null;
+  return { _id, eventId, status, registeredAt, cancelledAt, ticketCode };
 }
 
 async function register(eventId, userId, session) {
@@ -50,11 +56,14 @@ async function register(eventId, userId, session) {
   registration.status = 'CONFIRMED';
   registration.registeredAt = now;
   registration.cancelledAt = null;
+  registration.set(issueTicket());
   return registration.save({ session });
 }
 
 async function cancel(eventId, userId, session) {
-  const registration = await Registration.findOne({ eventId, userId }).session(session);
+  const registration = await Registration.findOne({ eventId, userId })
+    .select('+ticketNonce +ticketCodeHash')
+    .session(session);
   if (!registration || registration.status === 'CANCELLED') {
     throw new RegistrationError(404, 'Active registration not found.');
   }
@@ -77,11 +86,14 @@ async function cancel(eventId, userId, session) {
 
   registration.status = 'CANCELLED';
   registration.cancelledAt = now;
+  registration.ticketNonce = undefined;
+  registration.ticketCodeHash = undefined;
   return registration.save({ session });
 }
 
 function handleRegistration(operation, successStatus) {
   return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const { eventId } = req.params;
     if (!/^[a-f\d]{24}$/i.test(eventId)) {
       return res.status(404).json({ message: 'Event not found.' });
@@ -96,7 +108,7 @@ function handleRegistration(operation, successStatus) {
       if (error instanceof RegistrationError) {
         return res.status(error.status).json({ message: error.message });
       }
-      if (operation === register && error.code === 11000) {
+      if (operation === register && error.code === 11000 && error.keyPattern?.eventId && error.keyPattern?.userId) {
         return res.status(409).json({ message: 'You are already registered for this event.' });
       }
       console.error('Unable to process registration:', error.name);
@@ -108,4 +120,33 @@ function handleRegistration(operation, successStatus) {
 router.post('/:eventId/registrations', attendeeOnly, handleRegistration(register, 201));
 router.delete('/:eventId/registration', attendeeOnly, handleRegistration(cancel, 200));
 
-module.exports = router;
+myRegistrationsRouter.get('/registrations', attendeeOnly, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const records = await Registration.find({ userId: req.auth.userId })
+      .select('+ticketNonce +ticketCodeHash')
+      .populate({ path: 'eventId', select: 'title startAt endAt mode location status' })
+      .sort({ registeredAt: -1, _id: -1 })
+      .lean();
+    return res.json(records.map((record) => {
+      const event = record.eventId;
+      return {
+        ...registrationResponse(record),
+        eventId: event?._id ?? null,
+        event: event ? {
+          title: event.title,
+          startAt: event.startAt,
+          endAt: event.endAt,
+          mode: event.mode,
+          location: record.status === 'CANCELLED' ? null : event.location,
+          isPublic: event.status === 'PUBLISHED',
+        } : null,
+      };
+    }));
+  } catch (error) {
+    console.error('Unable to load tickets:', error.name);
+    return res.status(500).json({ message: 'Unable to load your tickets.' });
+  }
+});
+
+module.exports = { registrationRoutes: router, myRegistrationsRouter };
