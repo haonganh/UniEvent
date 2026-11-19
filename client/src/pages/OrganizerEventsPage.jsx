@@ -286,6 +286,12 @@ export default function OrganizerEventsPage({
                           </td>
                           <td>
                             <div className="organizer-row-actions">
+                              <a
+                                className="button button-secondary button-small"
+                                href={'#/events/' + event._id + '/questions'}
+                              >
+                                Q&amp;A
+                              </a>
                               <button
                                 type="button"
                                 className="button button-secondary button-small"
