@@ -9,6 +9,7 @@ const Event = require('../models/Event');
 const Registration = require('../models/Registration');
 const User = require('../models/User');
 const Question = require('../models/Question');
+const QuestionVote = require('../models/QuestionVote');
 
 const port = process.env.UNIEVENT_TEST_MONGODB_PORT;
 test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, async (t) => {
@@ -27,6 +28,7 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
   });
 
   await Registration.init();
+  await QuestionVote.init();
   const secret = randomBytes(32).toString('hex');
   process.env.JWT_SECRET = secret;
   const [first, second, organizer] = await User.create([
@@ -151,6 +153,73 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     assert.equal(pageTwo.body.nextCursor, null);
     assert.equal(new Set([...pageOne.body.questions, ...pageTwo.body.questions].map(q => q._id)).size, 52);
     assert.equal((await questions('GET', event.id, first, undefined, '?before=invalid')).status, 400);
+  });
+
+  async function vote(questionId, user) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/questions/' + questionId + '/votes', {
+      method: 'POST',
+      headers: user ? { Authorization: 'Bearer ' + token(user) } : {},
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+  }
+
+  await t.test('voting is restricted to attendees and enforces one vote under concurrent requests', async () => {
+    const event = await makeEvent({ capacity: 2 });
+    const firstTicket = await request('POST', event.id, first);
+    const question = (await questions('POST', event.id, first, 'What should we bring?')).body;
+    assert.equal((await vote(question._id)).status, 401);
+    assert.equal((await vote(question._id, organizer)).status, 403);
+    assert.equal((await vote(question._id, second)).status, 403);
+    assert.equal((await vote('bad-id', first)).status, 404);
+    assert.equal((await vote(new mongoose.Types.ObjectId().toString(), first)).status, 404);
+    const concurrent = await Promise.all([vote(question._id, first), vote(question._id, first)]);
+    assert.deepEqual(concurrent.map(result => result.status).sort(), [201, 409]);
+    assert.equal(concurrent.find(result => result.status === 201).cacheControl, 'no-store');
+    assert.equal(await QuestionVote.countDocuments({ questionId: question._id }), 1);
+    assert.equal((await request('POST', event.id, second)).status, 201);
+    assert.deepEqual((await vote(question._id, second)).body, { questionId: question._id, voteCount: 2, hasVoted: true });
+    assert.equal((await request('DELETE', event.id, second)).status, 200);
+    assert.equal((await vote(question._id, second)).status, 403);
+    assert.equal((await request('POST', event.id, second)).status, 201);
+    assert.equal((await vote(question._id, second)).status, 409);
+    assert.equal((await checkIn(event, firstTicket.body.ticketCode, organizer)).status, 200);
+    const another = (await questions('POST', event.id, first, 'Is a laptop required?')).body;
+    assert.equal((await vote(another._id, first)).status, 201);
+    const otherEvent = await makeEvent();
+    const unrelated = await Question.create({ eventId: otherEvent._id, userId: second._id, content: 'Other event?' });
+    assert.equal((await vote(unrelated.id, first)).status, 403);
+  });
+
+  await t.test('vote sorting ranks the whole event, paginates ties and returns personal vote state without voter identities', async () => {
+    const event = await makeEvent({ capacity: 2 });
+    assert.equal((await request('POST', event.id, first)).status, 201);
+    assert.equal((await request('POST', event.id, second)).status, 201);
+    const entries = await Question.insertMany(Array.from({ length: 53 }, (_, i) => ({
+      eventId: event._id, userId: first._id, content: 'Question number ' + i,
+    })));
+    for (const [index, user] of [[0, first], [0, second], [1, first], [52, first]]) {
+      assert.equal((await vote(entries[index].id, user)).status, 201);
+    }
+    const initial = await questions('GET', event.id, first, undefined, '?sort=votes');
+    assert.equal(initial.status, 200);
+    assert.deepEqual(initial.body.questions.slice(0, 3).map(q => q._id), [entries[0].id, entries[52].id, entries[1].id]);
+    assert.deepEqual(initial.body.questions.slice(0, 3).map(q => q.voteCount), [2, 1, 1]);
+    assert.equal(initial.body.questions[0].hasVoted, true);
+    assert.equal(initial.body.questions[0].votes, undefined);
+    assert.equal(initial.body.questions[0].userId, undefined);
+    const remaining = await questions('GET', event.id, first, undefined, '?sort=votes&before=' + encodeURIComponent(initial.body.nextCursor));
+    assert.equal(remaining.body.questions.length, 3);
+    assert.equal(remaining.body.nextCursor, null);
+    assert.equal(new Set([...initial.body.questions, ...remaining.body.questions].map(q => q._id)).size, 53);
+    const secondList = await questions('GET', event.id, second, undefined, '?sort=votes');
+    assert.equal(secondList.body.questions[0].hasVoted, true);
+    assert.equal(secondList.body.questions[1].hasVoted, false);
+    const newest = await questions('GET', event.id, organizer, undefined, '?sort=newest');
+    assert.equal(newest.body.questions[0]._id, entries[52].id);
+    assert.equal(newest.body.questions[0].hasVoted, false);
+    assert.equal((await questions('GET', event.id, first, undefined, '?sort=invalid')).status, 400);
+    assert.equal((await questions('GET', event.id, first, undefined, '?sort=votes&before=invalid')).status, 400);
   });
 
   await t.test('only an attendee can register and hidden or missing events are unavailable', async () => {

@@ -1,11 +1,14 @@
 const { Router } = require('express');
+const mongoose = require('mongoose');
 const Event = require('../models/Event');
 const User = require('../models/User');
 const Registration = require('../models/Registration');
 const Question = require('../models/Question');
+const QuestionVote = require('../models/QuestionVote');
 const requireAuth = require('../middleware/requireAuth');
 
 const router = Router();
+const voteRoutes = Router();
 
 router.use('/:eventId/questions', requireAuth, async (req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -40,26 +43,61 @@ function publicQuestion(question) {
     authorName: question.userId?.name ?? 'Former attendee',
     status: question.status,
     createdAt: question.createdAt,
+    voteCount: question.voteCount ?? 0,
+    hasVoted: Boolean(question.hasVoted),
   };
 }
 
 router.get('/:eventId/questions', async (req, res) => {
   try {
     const before = req.query.before;
-    if (before !== undefined && (typeof before !== 'string' || !/^[a-f\d]{24}$/i.test(before))) {
+    const sort = req.query.sort ?? 'newest';
+    if (!['newest', 'votes'].includes(sort)) {
+      return res.status(400).json({ message: 'Choose newest or votes as the sort order.' });
+    }
+    const cursorPattern = sort === 'votes' ? /^(\d{1,10}):([a-f\d]{24})$/i : /^([a-f\d]{24})$/i;
+    const cursor = typeof before === 'string' ? cursorPattern.exec(before) : null;
+    if (before !== undefined && !cursor) {
       return res.status(400).json({ message: 'Invalid questions cursor.' });
     }
-    const records = await Question.find({
-      eventId: req.params.eventId,
-      ...(before ? { _id: { $lt: before } } : {}),
-    }).sort({ _id: -1 }).limit(51)
-      .populate({ path: 'userId', select: 'name -_id' }).lean();
+    const records = await Question.aggregate([
+      { $match: {
+        eventId: req.questionAccess.event._id,
+        ...(cursor && sort === 'newest' ? { _id: { $lt: new mongoose.Types.ObjectId(cursor[1]) } } : {}),
+      } },
+      { $lookup: {
+        from: QuestionVote.collection.name,
+        let: { questionId: '$_id' },
+        pipeline: [
+          { $match: { $expr: { $eq: ['$questionId', '$$questionId'] } } },
+          { $group: {
+            _id: null,
+            voteCount: { $sum: 1 },
+            hasVoted: { $max: { $cond: [{ $eq: ['$userId', new mongoose.Types.ObjectId(req.auth.userId)] }, 1, 0] } },
+          } },
+        ],
+        as: 'votes',
+      } },
+      { $set: {
+        voteCount: { $ifNull: [{ $arrayElemAt: ['$votes.voteCount', 0] }, 0] },
+        hasVoted: { $ifNull: [{ $arrayElemAt: ['$votes.hasVoted', 0] }, 0] },
+      } },
+      ...(cursor && sort === 'votes' ? [{ $match: { $or: [
+        { voteCount: { $lt: Number(cursor[1]) } },
+        { voteCount: Number(cursor[1]), _id: { $lt: new mongoose.Types.ObjectId(cursor[2]) } },
+      ] } }] : []),
+      { $sort: sort === 'votes' ? { voteCount: -1, _id: -1 } : { _id: -1 } },
+      { $limit: 51 },
+      { $unset: 'votes' },
+    ]);
+    await Question.populate(records, { path: 'userId', select: 'name -_id' });
     const questions = records.slice(0, 50);
+    const last = questions.at(-1);
     return res.json({
       event: { _id: req.questionAccess.event._id, title: req.questionAccess.event.title },
       canAsk: req.questionAccess.canAsk,
       questions: questions.map(publicQuestion),
-      nextCursor: records.length > 50 ? questions.at(-1)._id : null,
+      nextCursor: records.length > 50 ? (sort === 'votes' ? last.voteCount + ':' + last._id : last._id.toString()) : null,
     });
   } catch (error) {
     console.error('Unable to load event questions:', error.name);
@@ -87,4 +125,40 @@ router.post('/:eventId/questions', async (req, res) => {
   }
 });
 
-module.exports = router;
+voteRoutes.post('/:questionId/votes', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { questionId } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(questionId)) {
+    return res.status(404).json({ message: 'Question not found.' });
+  }
+  try {
+    const user = await User.findById(req.auth.userId).select('role').lean();
+    if (!user) return res.status(401).json({ message: 'Your account is no longer available.' });
+    if (user.role !== 'ATTENDEE') {
+      return res.status(403).json({ message: 'Only registered attendees can vote on questions.' });
+    }
+    const question = await Question.findById(questionId).select('eventId').lean();
+    if (!question || !await Event.exists({ _id: question.eventId })) {
+      return res.status(404).json({ message: 'Question not found.' });
+    }
+    if (!await Registration.exists({
+      eventId: question.eventId, userId: user._id, status: { $in: ['CONFIRMED', 'CHECKED_IN'] },
+    })) {
+      return res.status(403).json({ message: 'Register for this event before voting on questions.' });
+    }
+    await QuestionVote.create({ questionId, userId: user._id });
+    return res.status(201).json({
+      questionId,
+      voteCount: await QuestionVote.countDocuments({ questionId }),
+      hasVoted: true,
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'You have already voted for this question.' });
+    }
+    console.error('Unable to vote on question:', error.name);
+    return res.status(500).json({ message: 'Unable to record your vote. Try again.' });
+  }
+});
+
+module.exports = { questionRoutes: router, voteRoutes };
