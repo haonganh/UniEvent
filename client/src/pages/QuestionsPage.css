@@ -66,3 +66,40 @@
 .question-status { margin-left: auto; padding: 4px 8px; background: var(--sky); border-radius: 4px; }
 .questions-success { padding: 12px; color: #205640; background: #e8f3ed; }
 .questions-feedback { padding: 20px 0; color: var(--muted); }
+
+.questions-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.questions-sort select {
+  min-height: 40px;
+  padding: 7px 10px;
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: white;
+}
+.question-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--blue);
+  background: white;
+  border: 1px solid var(--blue);
+  border-radius: 5px;
+}
+.question-vote:not(:disabled):hover,
+.question-vote.is-voted {
+  background: var(--sky);
+}
+.question-vote:disabled {
+  cursor: default;
+}
+.question-vote strong { font-variant-numeric: tabular-nums; }

@@ -18,14 +18,18 @@ export default function QuestionsPage({
   const [content, setContent] = useState('')
   const [sending, setSending] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [sort, setSort] = useState('newest')
+  const [votingId, setVotingId] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const [notice, setNotice] = useState('')
   const input = useRef(null)
   const path = '/events/' + eventId + '/questions'
+  const listPath = path + '?sort=' + sort
+  const busy = sending || loadingMore || Boolean(votingId)
 
   useEffect(() => {
     let active = true
-    request(path)
+    request(listPath)
       .then((result) => {
         if (active) setData(result)
       })
@@ -37,26 +41,28 @@ export default function QuestionsPage({
     return () => {
       active = false
     }
-  }, [request, path, attempt, onSessionExpired])
+  }, [request, listPath, attempt, onSessionExpired])
+
+  function refreshList() {
+    setData(null)
+    setError('')
+    setAttempt((value) => value + 1)
+  }
 
   async function send(event) {
     event.preventDefault()
-    if (sending || !content.trim()) return
+    if (busy || !content.trim()) return
     setSending(true)
     setActionError('')
     setNotice('')
     try {
-      const question = await request(path, {
+      await request(path, {
         method: 'POST',
         body: JSON.stringify({ content }),
       })
-      setData((current) => ({
-        ...current,
-        questions: [question, ...current.questions],
-      }))
       setContent('')
       setNotice('Question submitted.')
-      input.current?.focus()
+      refreshList()
     } catch (failure) {
       if (failure.status === 401) onSessionExpired()
       else setActionError(failure.message)
@@ -66,11 +72,13 @@ export default function QuestionsPage({
   }
 
   async function loadMore() {
-    if (loadingMore || !data.nextCursor) return
+    if (busy || !data.nextCursor) return
     setLoadingMore(true)
     setActionError('')
     try {
-      const next = await request(path + '?before=' + data.nextCursor)
+      const next = await request(
+        listPath + '&before=' + encodeURIComponent(data.nextCursor),
+      )
       setData((current) => {
         const known = new Set(current.questions.map((question) => question._id))
         return {
@@ -87,6 +95,26 @@ export default function QuestionsPage({
       else setActionError(failure.message)
     } finally {
       setLoadingMore(false)
+    }
+  }
+
+  async function vote(question) {
+    if (busy || question.hasVoted) return
+    setVotingId(question._id)
+    setActionError('')
+    setNotice('')
+    try {
+      await request('/questions/' + question._id + '/votes', { method: 'POST' })
+      setNotice('Vote recorded.')
+      refreshList()
+    } catch (failure) {
+      if (failure.status === 401) onSessionExpired()
+      else {
+        setActionError(failure.message)
+        if (failure.status === 409) refreshList()
+      }
+    } finally {
+      setVotingId(null)
     }
   }
 
@@ -139,7 +167,7 @@ export default function QuestionsPage({
                 <button
                   type="submit"
                   className="button button-primary"
-                  disabled={sending || !content.trim()}
+                  disabled={busy || !content.trim()}
                 >
                   {sending ? 'Sending…' : 'Send question'}
                 </button>
@@ -162,7 +190,22 @@ export default function QuestionsPage({
           )}
           <div className="questions-list-heading">
             <h2>Questions</h2>
-            <span>Newest first</span>
+            <label className="questions-sort">
+              Sort by
+              <select
+                value={sort}
+                disabled={busy}
+                onChange={(event) => {
+                  setSort(event.target.value)
+                  setData(null)
+                  setError('')
+                  setActionError('')
+                }}
+              >
+                <option value="newest">Newest first</option>
+                <option value="votes">Most votes</option>
+              </select>
+            </label>
           </div>
           {data.questions.length ? (
             <ul className="questions-list">
@@ -171,6 +214,32 @@ export default function QuestionsPage({
                   <article>
                     <h3>{question.content}</h3>
                     <div className="question-meta">
+                      {data.canAsk ? (
+                        <button
+                          type="button"
+                          className={
+                            'question-vote' +
+                            (question.hasVoted ? ' is-voted' : '')
+                          }
+                          disabled={busy || question.hasVoted}
+                          aria-pressed={question.hasVoted}
+                          aria-label={
+                            (question.hasVoted ? 'Voted for: ' : 'Vote for: ') +
+                            question.content
+                          }
+                          onClick={() => vote(question)}
+                        >
+                          <span aria-hidden="true">↑</span>
+                          {votingId === question._id
+                            ? 'Voting…'
+                            : question.hasVoted
+                              ? 'Voted'
+                              : 'Vote'}
+                          <strong>{question.voteCount ?? 0}</strong>
+                        </button>
+                      ) : (
+                        <span>{question.voteCount ?? 0} votes</span>
+                      )}
                       <span>{question.authorName}</span>
                       <time dateTime={question.createdAt}>
                         {dateFormat.format(new Date(question.createdAt))}
@@ -197,7 +266,7 @@ export default function QuestionsPage({
               type="button"
               className="button button-secondary"
               onClick={loadMore}
-              disabled={loadingMore}
+              disabled={busy}
             >
               {loadingMore ? 'Loading…' : 'Load more questions'}
             </button>
