@@ -9,6 +9,7 @@ const Event = require('./models/Event');
 const eventRoutes = require('./routes/events');
 const { registrationRoutes, myRegistrationsRouter } = require('./routes/registrations');
 const Registration = require('./models/Registration');
+const questionRoutes = require('./routes/questions');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -32,6 +33,7 @@ app.get('/api/events', async (req, res) => {
 });
 app.use('/api/events', eventRoutes);
 app.use('/api/events', registrationRoutes);
+app.use('/api/events', questionRoutes);
 app.use('/api/me', myRegistrationsRouter);
 
 app.post('/api/auth/register', async (req, res) => {

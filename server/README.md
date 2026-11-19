@@ -1,6 +1,6 @@
 # UniEvent API
 
-Run `npm run dev` in this directory. Run `npm test` to check authorization and event management; the tests replace database calls and do not connect to Atlas.
+Run `npm run dev` in this directory. Run `npm test` to check authorization and event management. The registration and Q&A integration tests require a local replica set and are skipped unless `UNIEVENT_TEST_MONGODB_PORT` is set. Tests do not connect to Atlas.
 
 ## Organizer access in Postman
 
@@ -70,3 +70,14 @@ After registration, the response contains `ticketCode`. Send `GET /api/me/regist
 Keep the ticket signing key stable across deploys. Set a separate stable `TICKET_SECRET` before issuing production tickets if JWT keys will rotate; otherwise ticket issuance uses `JWT_SECRET`. Changing the effective ticket key prevents the API from displaying previously issued codes.
 
 Registration writes need MongoDB transactions. Atlas supports them; a standalone local MongoDB server does not. To run the registration integration tests against a local replica set, set `UNIEVENT_TEST_MONGODB_PORT` to its port and run `npm test`. The suite creates and removes a temporary database on that loopback server.
+
+## Event Q&A in Postman
+
+Sign in as an Attendee with a CONFIRMED or CHECKED_IN registration and use their Bearer token.
+
+1. Send `GET /api/events/:eventId/questions`. Expect `200 OK` with the event title, `canAsk`, `questions` and `nextCursor`. Questions show the author name, content, creation time and answer status. Emails and ticket details are not included.
+2. Send `POST /api/events/:eventId/questions` with JSON `{"content":"What should we prepare for the workshop?"}`. Expect `201 Created` and an UNANSWERED question. Content must contain 1 to 1,000 characters after trimming.
+3. Repeat GET to confirm the question appears. Results are newest first, up to 50 per page. Pass `?before=<nextCursor>` to load older questions when the cursor is not null.
+4. No token returns `401`. An unregistered or cancelled Attendee returns `403` for both reading and posting. The owning Organizer can read questions but cannot post; other Organizers cannot access them.
+
+On the website, Attendees open **Event Q&A** from **My Tickets**. Organizers open **Q&A** from **My Events**. Hidden events remain accessible to their registered attendees. Voting, marking questions as answered and periodic refreshing are later milestones.

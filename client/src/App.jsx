@@ -6,6 +6,7 @@ import EventsPage from './pages/EventsPage'
 import EventDetailsPage from './pages/EventDetailsPage'
 import MyTicketsPage from './pages/MyTicketsPage'
 import OrganizerEventsPage from './pages/OrganizerEventsPage'
+import QuestionsPage from './pages/QuestionsPage'
 import './App.css'
 
 const currentPage = () => window.location.hash.slice(1) || '/events'
@@ -26,6 +27,7 @@ function App() {
   const mainRef = useRef(null)
   const auth = useAuth()
   const eventId = /^\/events\/([^/]+)$/.exec(page)?.[1]
+  const questionsEventId = /^\/events\/([^/]+)\/questions$/.exec(page)?.[1]
 
   useEffect(() => {
     const updatePage = () => setPage(currentPage())
@@ -35,11 +37,16 @@ function App() {
 
   useEffect(() => {
     const title =
-      pageTitles[page] ?? (eventId ? 'Event details' : 'Page not found')
+      pageTitles[page] ??
+      (questionsEventId
+        ? 'Event Q&A'
+        : eventId
+          ? 'Event details'
+          : 'Page not found')
     document.title = title + ' | UniEvent'
     mainRef.current?.focus()
     window.scrollTo(0, 0)
-  }, [eventId, page])
+  }, [eventId, questionsEventId, page])
 
   function signOut() {
     auth.signOut()
@@ -155,6 +162,31 @@ function App() {
       <main id="main-content" tabIndex={-1} ref={mainRef}>
         {page === '/events' ? (
           <EventsPage search={eventSearch} setSearch={setEventSearch} />
+        ) : questionsEventId ? (
+          auth.checking ? (
+            <p className="empty-state" role="status">
+              Checking session...
+            </p>
+          ) : auth.user ? (
+            <QuestionsPage
+              key={questionsEventId + auth.user.id}
+              eventId={questionsEventId}
+              request={auth.request}
+              onSessionExpired={auth.expireSession}
+              organizer={auth.user.role === 'ORGANIZER'}
+            />
+          ) : (
+            <section className="empty-state">
+              <h1>Sign in to join event Q&amp;A</h1>
+              <a
+                href="#/sign-in"
+                className="button button-primary"
+                onClick={() => setAfterSignIn(page)}
+              >
+                Sign in
+              </a>
+            </section>
+          )
         ) : eventId ? (
           <EventDetailsPage
             key={eventId}

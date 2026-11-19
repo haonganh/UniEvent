@@ -17,8 +17,7 @@ function Ticket({ record, onCancel, busy, now }) {
   const [copyNotice, setCopyNotice] = useState('')
   const { event, eventId, status, ticketCode } = record
   const title = event?.title ?? 'Event no longer available'
-  const canCancel =
-    status === 'CONFIRMED' && Date.parse(event?.startAt) > now
+  const canCancel = status === 'CONFIRMED' && Date.parse(event?.startAt) > now
 
   async function copy() {
     try {
@@ -52,8 +51,13 @@ function Ticket({ record, onCancel, busy, now }) {
             </p>
           </>
         )}
-        {(event?.isPublic || canCancel) && (
+        {(event?.isPublic ||
+          canCancel ||
+          (eventId && status !== 'CANCELLED')) && (
           <div className="my-ticket-actions">
+            {eventId && status !== 'CANCELLED' && (
+              <a href={'#/events/' + eventId + '/questions'}>Event Q&amp;A</a>
+            )}
             {event?.isPublic && <a href={'#/events/' + eventId}>View event</a>}
             {canCancel && !confirming && (
               <button

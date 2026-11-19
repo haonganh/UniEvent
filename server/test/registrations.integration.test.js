@@ -8,6 +8,7 @@ const app = require('../index');
 const Event = require('../models/Event');
 const Registration = require('../models/Registration');
 const User = require('../models/User');
+const Question = require('../models/Question');
 
 const port = process.env.UNIEVENT_TEST_MONGODB_PORT;
 test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, async (t) => {
@@ -82,6 +83,75 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     ...fields,
   });
   const reservedCount = async (event) => (await Event.findById(event.id).lean()).reservedCount;
+
+  async function questions(method, id, user, content, query = '') {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + id + '/questions' + query, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(user ? { Authorization: 'Bearer ' + token(user) } : {}),
+      },
+      ...(content === undefined ? {} : { body: JSON.stringify({ content, status: 'ANSWERED', userId: second.id }) }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+  }
+
+  await t.test('event questions require registration or event ownership and validate content', async () => {
+    const event = await makeEvent({ capacity: 2 });
+    assert.equal((await questions('GET', event.id)).status, 401);
+    assert.equal((await questions('POST', event.id, first, 'Hello?')).status, 403);
+    assert.equal((await questions('GET', event.id, first)).status, 403);
+    assert.equal((await questions('GET', 'bad-id', first)).status, 404);
+    const empty = await questions('GET', event.id, organizer);
+    assert.equal(empty.status, 200);
+    assert.equal(empty.cacheControl, 'no-store');
+    assert.deepEqual(empty.body.questions, []);
+    assert.equal(empty.body.canAsk, false);
+    assert.equal((await questions('POST', event.id, organizer, 'Hello?')).status, 403);
+    assert.equal((await request('POST', event.id, first)).status, 201);
+    for (const value of ['', '   ', 'x'.repeat(1001), 123, {}]) {
+      assert.equal((await questions('POST', event.id, first, value)).status, 400);
+    }
+    const created = await questions('POST', event.id, first, '  What should we prepare?  ');
+    assert.equal(created.status, 201);
+    assert.equal(created.body.content, 'What should we prepare?');
+    assert.equal(created.body.authorName, first.name);
+    assert.equal(created.body.status, 'UNANSWERED');
+    assert.equal(created.body.userId, undefined);
+    assert.equal(created.body.email, undefined);
+    const saved = await Question.findById(created.body._id).lean();
+    assert.equal(saved.userId.toString(), first.id);
+    const listed = await questions('GET', event.id, organizer);
+    assert.equal(listed.body.event.title, event.title);
+    assert.equal(listed.body.questions[0]._id, created.body._id);
+    assert.equal((await questions('GET', event.id, first)).body.canAsk, true);
+    const unrelated = await makeEvent({ organizerId: second._id });
+    assert.equal((await questions('GET', unrelated.id, organizer)).status, 403);
+    assert.equal((await questions('GET', unrelated.id, first)).status, 403);
+    assert.equal((await questions('GET', unrelated.id, second)).status, 403);
+    assert.equal((await request('DELETE', event.id, first)).status, 200);
+    assert.equal((await questions('GET', event.id, first)).status, 403);
+    assert.equal((await questions('POST', event.id, first, 'After cancellation?')).status, 403);
+  });
+
+  await t.test('checked-in attendees can ask and question pagination stays scoped to the event', async () => {
+    const event = await makeEvent();
+    const ticket = await request('POST', event.id, first);
+    assert.equal((await checkIn(event, ticket.body.ticketCode, organizer)).status, 200);
+    assert.equal((await questions('POST', event.id, first, '<script>alert(1)</script>')).status, 201);
+    await Question.insertMany(Array.from({ length: 51 }, (_, i) => ({
+      eventId: event._id, userId: first._id, content: 'Preparation question ' + i,
+    })));
+    const pageOne = await questions('GET', event.id, first);
+    assert.equal(pageOne.body.questions.length, 50);
+    assert.ok(pageOne.body.nextCursor);
+    const pageTwo = await questions('GET', event.id, first, undefined, '?before=' + pageOne.body.nextCursor);
+    assert.equal(pageTwo.body.questions.length, 2);
+    assert.equal(pageTwo.body.nextCursor, null);
+    assert.equal(new Set([...pageOne.body.questions, ...pageTwo.body.questions].map(q => q._id)).size, 52);
+    assert.equal((await questions('GET', event.id, first, undefined, '?before=invalid')).status, 400);
+  });
 
   await t.test('only an attendee can register and hidden or missing events are unavailable', async () => {
     const hidden = await makeEvent({ status: 'HIDDEN' });
