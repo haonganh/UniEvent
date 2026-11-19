@@ -164,6 +164,46 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
   }
 
+  async function markStatus(questionId, user, payload) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/questions/' + questionId + '/status', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(user ? { Authorization: 'Bearer ' + token(user) } : {}),
+      },
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+  }
+
+  await t.test('only the owning Organizer can mark answers; updates are validated and repeatable', async () => {
+    const event = await makeEvent();
+    assert.equal((await request('POST', event.id, first)).status, 201);
+    const created = (await questions('POST', event.id, first, 'Can we review the slides?')).body;
+    const original = await Question.findById(created._id).lean();
+    assert.equal((await markStatus(created._id, undefined, { status: 'ANSWERED' })).status, 401);
+    assert.equal((await markStatus(created._id, first, { status: 'ANSWERED' })).status, 403);
+    const outsider = await User.create({ name: 'Status Test Organizer', email: 'status-organizer@example.test', passwordHash: 'unused', role: 'ORGANIZER' });
+    assert.equal((await markStatus(created._id, outsider, { status: 'ANSWERED' })).status, 404);
+    assert.equal((await markStatus('bad-id', organizer, { status: 'ANSWERED' })).status, 404);
+    assert.equal((await markStatus(new mongoose.Types.ObjectId().toString(), organizer, { status: 'ANSWERED' })).status, 404);
+    for (const payload of [undefined, {}, { status: 'answered' }, { status: 123 }, { status: {} }]) {
+      assert.equal((await markStatus(created._id, organizer, payload)).status, 400);
+    }
+    const updated = await markStatus(created._id, organizer, { status: 'ANSWERED', content: 'Changed', userId: second.id });
+    assert.deepEqual(updated, { status: 200, body: { _id: created._id, status: 'ANSWERED' }, cacheControl: 'no-store' });
+    assert.equal((await markStatus(created._id, organizer, { status: 'ANSWERED' })).status, 200);
+    const stored = await Question.findById(created._id).lean();
+    assert.equal(stored.status, 'ANSWERED');
+    assert.equal(stored.content, original.content);
+    assert.equal(stored.userId.toString(), first.id);
+    assert.equal((await questions('GET', event.id, first)).body.questions[0].status, 'ANSWERED');
+    assert.equal((await markStatus(created._id, organizer, { status: 'UNANSWERED' })).body.status, 'UNANSWERED');
+    await User.updateOne({ _id: outsider._id }, { role: 'ATTENDEE' });
+    assert.equal((await markStatus(created._id, outsider, { status: 'ANSWERED' })).status, 403);
+  });
+
   await t.test('voting is restricted to attendees and enforces one vote under concurrent requests', async () => {
     const event = await makeEvent({ capacity: 2 });
     const firstTicket = await request('POST', event.id, first);

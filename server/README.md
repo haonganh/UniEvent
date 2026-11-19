@@ -80,7 +80,7 @@ Sign in as an Attendee with a CONFIRMED or CHECKED_IN registration and use their
 3. Repeat GET to confirm the question appears. Results are newest first, up to 50 per page. Pass `?before=<nextCursor>` to load older questions when the cursor is not null.
 4. No token returns `401`. An unregistered or cancelled Attendee returns `403` for both reading and posting. The owning Organizer can read questions but cannot post; other Organizers cannot access them.
 
-On the website, Attendees open **Event Q&A** from **My Tickets**. Organizers open **Q&A** from **My Events**. Hidden events remain accessible to their registered attendees. Marking questions as answered and periodic refreshing are later milestones.
+On the website, Attendees open **Event Q&A** from **My Tickets**. Organizers open **Q&A** from **My Events**. Hidden events remain accessible to their registered attendees.
 
 ## Vote on questions in Postman
 
@@ -93,3 +93,16 @@ On the website, Attendees open **Event Q&A** from **My Tickets**. Organizers ope
 Both lists include `voteCount` and the current account's `hasVoted`, without disclosing voter identities. Each sort order has its own `nextCursor`; when loading another page, preserve the sort and URL-encode the cursor in `before`. Vote rankings may change between requests as other attendees vote. Refresh the list to see its latest order.
 
 Votes already recorded remain counted if an Attendee later cancels. Cancellation prevents new votes; re-registering does not allow another vote for a previously chosen question. The website changes **Vote** to **Voted**, disables repeat voting and refreshes the first page after a vote.
+
+## Mark answers in Postman
+
+1. Sign in as the Organizer who owns the event. Copy a question's `_id` from the event's Q&A list.
+2. Send `PATCH /api/questions/:questionId/status` with the Organizer Bearer token and JSON `{"status":"ANSWERED"}`. Expect `200 OK` with the question's `_id` and `status`.
+3. Repeat the request: it still returns `200`. Send `{"status":"UNANSWERED"}` to correct an accidental mark.
+4. A guest receives `401`; an Attendee receives `403`; another Organizer receives `404`. Invalid statuses receive `400`. The endpoint only changes status and ignores other supplied fields.
+
+This records that the Organizer answered the question during the event; it does not store a written answer.
+
+The website checks Q&A updates every 10 seconds while the tab is visible, and checks again when returning to it. It refreshes the loaded question pages without clearing draft text. Updates pause during submission, voting, status changes or loading more questions, and in hidden tabs. Temporary network errors keep the current list visible and show a retry notice; revoked access and expired sessions are handled separately. Leaving the page removes the timer and cancels pending list requests.
+
+To demo, open an Attendee session and the owning Organizer in separate windows. Keep the Attendee Q&A tab visible, mark a question as answered in the Organizer window and verify the Attendee status changes within the next refresh without reloading the page.

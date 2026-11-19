@@ -6,6 +6,7 @@ const Registration = require('../models/Registration');
 const Question = require('../models/Question');
 const QuestionVote = require('../models/QuestionVote');
 const requireAuth = require('../middleware/requireAuth');
+const requireRole = require('../middleware/requireRole');
 
 const router = Router();
 const voteRoutes = Router();
@@ -122,6 +123,34 @@ router.post('/:eventId/questions', async (req, res) => {
   } catch (error) {
     console.error('Unable to submit question:', error.name);
     return res.status(500).json({ message: 'Unable to submit your question. Try again.' });
+  }
+});
+
+voteRoutes.patch('/:questionId/status', requireAuth, requireRole('ORGANIZER'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { questionId } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(questionId)) {
+    return res.status(404).json({ message: 'Question not found.' });
+  }
+  const { status } = req.body ?? {};
+  if (!['ANSWERED', 'UNANSWERED'].includes(status)) {
+    return res.status(400).json({ message: 'Choose ANSWERED or UNANSWERED as the question status.' });
+  }
+  try {
+    const question = await Question.findById(questionId).select('eventId').lean();
+    if (!question || !await Event.exists({ _id: question.eventId, organizerId: req.auth.userId })) {
+      return res.status(404).json({ message: 'Question not found.' });
+    }
+    const updated = await Question.findOneAndUpdate(
+      { _id: questionId, eventId: question.eventId },
+      { $set: { status } },
+      { returnDocument: 'after', runValidators: true }
+    ).select('status').lean();
+    if (!updated) return res.status(404).json({ message: 'Question not found.' });
+    return res.json({ _id: updated._id, status: updated.status });
+  } catch (error) {
+    console.error('Unable to update question status:', error.name);
+    return res.status(500).json({ message: 'Unable to update question status. Try again.' });
   }
 });
 
