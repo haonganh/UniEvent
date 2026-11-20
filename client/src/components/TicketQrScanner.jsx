@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ticketCodeFromQr } from '../lib/ticketQr'
+import { cameraErrorMessage, ticketCodeFromQr } from '../lib/ticketQr'
 
 export default function TicketQrScanner({ onDetected, onClose }) {
   const video = useRef(null)
@@ -7,7 +7,16 @@ export default function TicketQrScanner({ onDetected, onClose }) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    const camera = { active: true, scanner: null, detected: false }
+    const camera = {
+      active: true,
+      scanner: null,
+      stream: null,
+      detected: false,
+    }
+    const stop = () => {
+      camera.scanner?.destroy()
+      camera.stream?.getTracks().forEach((track) => track.stop())
+    }
     async function start() {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
         setError(
@@ -15,9 +24,20 @@ export default function TicketQrScanner({ onDetected, onClose }) {
         )
         return
       }
+      let stage = 'decoder'
       try {
         const { default: QrScanner } = await import('qr-scanner')
         if (!camera.active) return
+        stage = 'camera'
+        camera.stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        })
+        if (!camera.active) {
+          stop()
+          return
+        }
+        video.current.srcObject = camera.stream
         camera.scanner = new QrScanner(
           video.current,
           (result) => {
@@ -41,14 +61,11 @@ export default function TicketQrScanner({ onDetected, onClose }) {
           },
         )
         await camera.scanner.start()
-        if (!camera.active) camera.scanner.destroy()
+        if (!camera.active) stop()
         else setReady(true)
-      } catch {
-        camera.scanner?.destroy()
-        if (camera.active)
-          setError(
-            'Unable to open the camera. Allow camera access, check that no other app is using it, or enter the ticket code instead.',
-          )
+      } catch (failure) {
+        stop()
+        if (camera.active) setError(cameraErrorMessage(failure, stage))
       }
     }
     start()
@@ -58,14 +75,20 @@ export default function TicketQrScanner({ onDetected, onClose }) {
     document.addEventListener('visibilitychange', onHidden)
     return () => {
       camera.active = false
-      camera.scanner?.destroy()
+      stop()
       document.removeEventListener('visibilitychange', onHidden)
     }
   }, [onDetected, onClose])
 
   return (
     <section className="ticket-camera" aria-label="Ticket QR scanner">
-      <video ref={video} muted playsInline aria-label="Camera preview" />
+      <video
+        ref={video}
+        muted
+        playsInline
+        aria-label="Camera preview"
+        style={{ display: error && !ready ? 'none' : undefined }}
+      />
       <p role="status">
         {ready
           ? 'Hold the ticket QR code inside the camera view.'
