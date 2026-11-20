@@ -15,7 +15,9 @@ export async function apiRequest(path, options = {}) {
         ...options.headers,
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       },
-      signal: AbortSignal.timeout(15000),
+      signal: options.signal
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(15000)])
+        : AbortSignal.timeout(15000),
     })
   } catch {
     throw new ApiError(

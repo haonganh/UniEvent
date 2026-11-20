@@ -103,3 +103,19 @@
   cursor: default;
 }
 .question-vote strong { font-variant-numeric: tabular-nums; }
+
+.question-status.is-answered {
+  color: #205640;
+  background: #e8f3ed;
+}
+.questions-live-note {
+  margin: 20px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.questions-sync-warning {
+  padding: 10px 12px;
+  background: #fff3d6;
+  color: #75520d;
+  border-radius: 5px;
+}
