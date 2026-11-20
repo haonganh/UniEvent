@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import TicketQrScanner from '../components/TicketQrScanner'
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
@@ -16,10 +17,23 @@ export default function CheckInForm({
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const input = useRef(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [scanNotice, setScanNotice] = useState('')
+  const closeCamera = useCallback(() => setCameraOpen(false), [])
+  const acceptQr = useCallback((code) => {
+    setTicketCode(code)
+    setCameraOpen(false)
+    setResult(null)
+    setError('')
+    setScanNotice('QR code read. Select Check in to confirm.')
+    input.current?.focus()
+  }, [])
 
   async function submit(event) {
     event.preventDefault()
     if (!ticketCode.trim() || submitting) return
+    setCameraOpen(false)
+    setScanNotice('')
     setSubmitting(true)
     setResult(null)
     setError('')
@@ -42,8 +56,31 @@ export default function CheckInForm({
   return (
     <form className="organizer-panel check-in-form" onSubmit={submit}>
       <p id="check-in-hint">
-        Ask the attendee for the code shown in My Tickets.
+        Scan the attendee's QR code from My Tickets or enter their ticket code.
       </p>
+      <div className="ticket-camera-actions">
+        {!cameraOpen && (
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={submitting}
+            onClick={() => {
+              setScanNotice('')
+              setCameraOpen(true)
+            }}
+          >
+            Scan QR code
+          </button>
+        )}
+        {cameraOpen && (
+          <TicketQrScanner onDetected={acceptQr} onClose={closeCamera} />
+        )}
+      </div>
+      {scanNotice && (
+        <p className="organizer-notice" role="status">
+          {scanNotice}
+        </p>
+      )}
       <label className="organizer-field" htmlFor="check-in-code">
         Ticket code
         <input

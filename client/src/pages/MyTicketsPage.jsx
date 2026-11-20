@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import { useCurrentTime } from '../hooks/useCurrentTime'
 import './MyTicketsPage.css'
 
@@ -104,6 +105,15 @@ function Ticket({ record, onCancel, busy, now }) {
         <p>{status === 'CONFIRMED' ? 'Ticket code' : 'Ticket status'}</p>
         {status === 'CONFIRMED' && ticketCode ? (
           <>
+            <QRCodeSVG
+              className="my-ticket-qr"
+              value={ticketCode}
+              size={176}
+              level="M"
+              marginSize={4}
+              title={'Ticket QR code for ' + title}
+              role="img"
+            />
             <code>{ticketCode}</code>
             <button
               type="button"

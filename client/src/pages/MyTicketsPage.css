@@ -98,6 +98,12 @@
 .my-ticket-feedback:empty {
   display: none;
 }
+.my-ticket-qr {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: white;
+}
 @media (max-width: 640px) {
   .my-tickets {
     padding-inline: 20px;
