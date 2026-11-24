@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const Event = require('../models/Event');
 const Registration = require('../models/Registration');
 const User = require('../models/User');
+const { registrationCsv } = require('../lib/registrationCsv');
 const requireAuth = require('../middleware/requireAuth');
 const requireRole = require('../middleware/requireRole');
 const { issueTicket, ticketCodeFor, hashTicketCode } = require('../lib/ticketCode');
@@ -122,7 +123,7 @@ function handleRegistration(operation, successStatus) {
 router.post('/:eventId/registrations', attendeeOnly, handleRegistration(register, 201));
 router.delete('/:eventId/registration', attendeeOnly, handleRegistration(cancel, 200));
 
-router.get('/:eventId/registrations', organizerOnly, async (req, res) => {
+async function sendRoster(req, res, asCsv = false) {
   res.set('Cache-Control', 'no-store');
   const { eventId } = req.params;
   if (!/^[a-f\d]{24}$/i.test(eventId)) {
@@ -134,8 +135,8 @@ router.get('/:eventId/registrations', organizerOnly, async (req, res) => {
   const pageSize = 25;
   if (typeof q !== 'string' || q.length > 100 ||
       (status !== undefined && !['CONFIRMED', 'CHECKED_IN', 'CANCELLED'].includes(status)) ||
-      typeof rawPage !== 'string' || !/^[1-9]\d*$/.test(rawPage) ||
-      !Number.isSafeInteger(page * pageSize)) {
+      (!asCsv && (typeof rawPage !== 'string' || !/^[1-9]\d*$/.test(rawPage) ||
+      !Number.isSafeInteger(page * pageSize)))) {
     return res.status(400).json({ message: 'Invalid registration search, status, or page.' });
   }
 
@@ -159,8 +160,7 @@ router.get('/:eventId/registrations', organizerOnly, async (req, res) => {
         { 'attendee.email': { $regex: search, $options: 'i' } },
       ] } }] : []),
       { $sort: { registeredAt: -1, _id: -1 } },
-      { $skip: (page - 1) * pageSize },
-      { $limit: pageSize + 1 },
+      ...(asCsv ? [] : [{ $skip: (page - 1) * pageSize }, { $limit: pageSize + 1 }]),
       { $project: {
         name: { $ifNull: ['$attendee.name', 'Unavailable attendee'] },
         email: { $ifNull: ['$attendee.email', null] },
@@ -169,6 +169,10 @@ router.get('/:eventId/registrations', organizerOnly, async (req, res) => {
         checkedInAt: { $ifNull: ['$checkedInAt', null] },
       } },
     ]);
+    if (asCsv) {
+      const csv = registrationCsv(records);
+      return res.attachment('registrations-' + event._id + '.csv').type('text/csv').send(csv);
+    }
     return res.json({
       registrations: records.slice(0, pageSize),
       page,
@@ -178,7 +182,10 @@ router.get('/:eventId/registrations', organizerOnly, async (req, res) => {
     console.error('Unable to load event registrations:', error.name);
     return res.status(500).json({ message: 'Unable to load event registrations. Try again.' });
   }
-});
+}
+
+router.get('/:eventId/registrations', organizerOnly, (req, res) => sendRoster(req, res));
+router.get('/:eventId/registrations.csv', organizerOnly, (req, res) => sendRoster(req, res, true));
 
 router.get('/:eventId/stats', organizerOnly, async (req, res) => {
   res.set('Cache-Control', 'no-store');

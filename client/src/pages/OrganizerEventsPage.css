@@ -406,6 +406,10 @@ a.organizer-side-link:hover {
   max-width: 340px;
 }
 
+.event-registration-export {
+  margin-inline-start: auto;
+}
+
 .event-registration-table time {
   white-space: normal;
 }
