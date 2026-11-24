@@ -1,10 +1,13 @@
 const assert = require('node:assert/strict');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { once } = require('node:events');
+const { createServer } = require('node:http');
 const { test } = require('node:test');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
+const { io: connectSocket } = require('socket.io-client');
 const app = require('../index');
+const { attachQuestionRealtime } = require('../lib/questionRealtime');
 const Event = require('../models/Event');
 const Registration = require('../models/Registration');
 const User = require('../models/User');
@@ -17,9 +20,10 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
   const dbName = 'unievent_test_registration_' + randomUUID().replaceAll('-', '');
   await mongoose.connect('mongodb://127.0.0.1:' + port, { dbName, serverSelectionTimeoutMS: 4000 });
   let server;
+  let realtime;
   t.after(async () => {
     try {
-      if (server) await new Promise((resolve) => server.close(resolve));
+      if (realtime) await realtime.close();
       assert.equal(mongoose.connection.name, dbName);
       await mongoose.connection.dropDatabase();
     } finally {
@@ -38,7 +42,9 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
   ]);
   const token = (user) => jwt.sign({}, secret, { subject: user.id, expiresIn: '1h' });
 
-  server = app.listen(0, '127.0.0.1');
+  server = createServer(app);
+  realtime = attachQuestionRealtime(server, app);
+  server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   async function request(method, id, user) {
     const suffix = method === 'POST' ? '/registrations' : '/registration';
@@ -85,6 +91,45 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     ...fields,
   });
   const reservedCount = async (event) => (await Event.findById(event.id).lean()).reservedCount;
+
+  function socketFor(context, eventId, accessToken) {
+    const socket = connectSocket('http://127.0.0.1:' + server.address().port, {
+      auth: { eventId, token: accessToken },
+      reconnection: false,
+      autoConnect: false,
+      timeout: 1500,
+    });
+    context.after(() => socket.disconnect());
+    const connected = new Promise((resolve, reject) => {
+      socket.once('connect', () => resolve(socket));
+      socket.once('connect_error', reject);
+    });
+    socket.connect();
+    return connected;
+  }
+
+  await t.test('realtime Q&A authenticates participants and confines them to the requested event room', async (context) => {
+    const event = await makeEvent();
+    const other = await makeEvent();
+    const expiredToken = jwt.sign({}, secret, { subject: first.id, expiresIn: -1 });
+    await assert.rejects(socketFor(context, event.id), /Authentication required/);
+    await assert.rejects(socketFor(context, event.id, expiredToken), /Authentication required/);
+    await assert.rejects(socketFor(context, event.id, token(second)), /Q&A access unavailable/);
+    assert.equal((await request('POST', event.id, first)).status, 201);
+    const attendeeSocket = await socketFor(context, event.id, token(first));
+    const organizerSocket = await socketFor(context, event.id, token(organizer));
+    const otherSocket = await socketFor(context, other.id, token(organizer));
+
+    const updates = [attendeeSocket, organizerSocket].map((socket) => once(socket, 'qa:changed', { signal: AbortSignal.timeout(1500) }));
+    let crossEventUpdates = 0;
+    otherSocket.on('qa:changed', () => crossEventUpdates++);
+    app.get('questionRealtime').publish(event.id);
+    assert.deepEqual(await Promise.all(updates), [[], []]);
+    const otherUpdate = once(otherSocket, 'qa:changed', { signal: AbortSignal.timeout(1500) });
+    app.get('questionRealtime').publish(other.id);
+    await otherUpdate;
+    assert.equal(crossEventUpdates, 1);
+  });
 
   async function questions(method, id, user, content, query = '') {
     const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + id + '/questions' + query, {
