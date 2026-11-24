@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useCurrentTime } from '../hooks/useCurrentTime'
+import { createEventCalendar } from '../lib/eventCalendar'
 import './MyTicketsPage.css'
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -16,9 +17,34 @@ const statuses = {
 function Ticket({ record, onCancel, busy, now }) {
   const [confirming, setConfirming] = useState(false)
   const [copyNotice, setCopyNotice] = useState('')
+  const [calendarError, setCalendarError] = useState('')
   const { event, eventId, status, ticketCode } = record
   const title = event?.title ?? 'Event no longer available'
   const canCancel = status === 'CONFIRMED' && Date.parse(event?.startAt) > now
+  const calendar = createEventCalendar(record)
+
+  function downloadCalendar() {
+    if (!calendar) return
+    setCalendarError('')
+    try {
+      const file = new Blob([calendar.content], {
+        type: 'text/calendar;charset=utf-8',
+      })
+      const url = URL.createObjectURL(file)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = calendar.filename
+      document.body.append(link)
+      try {
+        link.click()
+      } finally {
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    } catch {
+      setCalendarError('Unable to download the calendar file. Try again.')
+    }
+  }
 
   async function copy() {
     try {
@@ -60,6 +86,17 @@ function Ticket({ record, onCancel, busy, now }) {
               <a href={'#/events/' + eventId + '/questions'}>Event Q&amp;A</a>
             )}
             {event?.isPublic && <a href={'#/events/' + eventId}>View event</a>}
+            {calendar && (
+              <button
+                className="text-button my-ticket-calendar"
+                type="button"
+                disabled={busy}
+                aria-label={'Add ' + title + ' to calendar'}
+                onClick={downloadCalendar}
+              >
+                Add to calendar
+              </button>
+            )}
             {canCancel && !confirming && (
               <button
                 className="button button-secondary button-small"
@@ -71,6 +108,11 @@ function Ticket({ record, onCancel, busy, now }) {
               </button>
             )}
           </div>
+        )}
+        {calendarError && (
+          <p className="form-error" role="alert">
+            {calendarError}
+          </p>
         )}
         {canCancel && confirming && (
           <div className="my-ticket-confirm">
