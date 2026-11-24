@@ -433,11 +433,13 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
   await t.test('registration roster is private, searchable, filtered and paginated', async () => {
     const event = await makeEvent({ capacity: 2 });
     const other = await makeEvent({ organizerId: first._id });
-    async function roster({ eventId = event.id, user = organizer, query = '' } = {}) {
-      const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + eventId + '/registrations' + query, {
+    async function roster({ eventId = event.id, user = organizer, query = '', csv = false } = {}) {
+      const suffix = csv ? '/registrations.csv' : '/registrations';
+      const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + eventId + suffix + query, {
         headers: user ? { Authorization: 'Bearer ' + token(user) } : {},
         signal: AbortSignal.timeout(5000),
       });
+      if (csv) return { status: response.status, headers: response.headers, bytes: Buffer.from(await response.arrayBuffer()) };
       return { status: response.status, body: await response.json(), cache: response.headers.get('cache-control') };
     }
 
@@ -476,5 +478,29 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     assert.equal(secondPage.registrations[0].email, null);
     assert.equal(secondPage.hasNextPage, false);
     assert.equal(new Set([...firstPage.registrations, ...secondPage.registrations].map(row => row._id)).size, 26);
+
+    assert.equal((await roster({ csv: true, user: null })).status, 401);
+    assert.equal((await roster({ csv: true, user: first })).status, 403);
+    assert.equal((await roster({ csv: true, eventId: other.id })).status, 404);
+    assert.equal((await roster({ csv: true, query: '?status=INVALID' })).status, 400);
+    const name = '=Nguyễn, "An"';
+    await User.updateOne({ _id: first._id }, { name });
+    const allCsv = await roster({ csv: true, query: '?page=2' });
+    assert.equal(allCsv.status, 200);
+    assert.match(allCsv.headers.get('content-type'), /^text\/csv;\s*charset=utf-8$/i);
+    assert.equal(allCsv.headers.get('content-disposition').replaceAll('"', ''), 'attachment; filename=registrations-' + event.id + '.csv');
+    assert.equal(allCsv.headers.get('cache-control'), 'no-store');
+    assert.deepEqual([...allCsv.bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+    const rows = allCsv.bytes.toString('utf8').trimEnd().split('\r\n');
+    assert.equal(rows.length, 27);
+    assert.equal(rows[0], '\uFEFF"Name","Email","Status","Registered at (UTC)","Checked in at (UTC)"');
+    const filter = await roster({ csv: true, query: '?status=CHECKED_IN&q=' + encodeURIComponent('nguyễn') });
+    const selected = filter.bytes.toString('utf8').trimEnd().split('\r\n');
+    assert.equal(selected.length, 2);
+    assert.ok(selected[1].startsWith("\"'=Nguyễn, \"\"An\"\"\",\"" + first.email + '","CHECKED_IN",'));
+    assert.ok(selected[1].includes(row.checkedInAt));
+    assert.ok(!selected[1].includes(checked.body.ticketCode));
+    const empty = await roster({ csv: true, query: '?q=nothing-matches' });
+    assert.equal(empty.bytes.toString('utf8').trimEnd(), rows[0]);
   });
 });
