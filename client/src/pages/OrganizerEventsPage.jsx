@@ -84,6 +84,7 @@ function EventActions({ event, busy, onEdit, onVisibilityChange }) {
 
 export default function OrganizerEventsPage({
   eventId,
+  accessToken,
   view = 'overview',
   request,
   onSessionExpired,
@@ -334,6 +335,7 @@ export default function OrganizerEventsPage({
               <QuestionsPage
                 key={eventId}
                 eventId={eventId}
+                accessToken={accessToken}
                 request={request}
                 onSessionExpired={onSessionExpired}
                 organizer

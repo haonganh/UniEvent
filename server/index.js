@@ -1,3 +1,5 @@
+const { createServer } = require('node:http');
+const { attachQuestionRealtime } = require('./lib/questionRealtime');
 const requireAuth = require('./middleware/requireAuth');
 const requireRole = require('./middleware/requireRole');
 const jwt = require('jsonwebtoken');
@@ -190,7 +192,9 @@ async function start() {
   await mongoose.connect(process.env.MONGODB_URI, { dbName: 'unievent' });
   await Registration.init();
   await QuestionVote.init();
-  app.listen(port, () => {
+  const server = createServer(app);
+  attachQuestionRealtime(server, app);
+  server.listen(port, () => {
     console.log(`API running at http://localhost:${port}`);
   });
 }

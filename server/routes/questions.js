@@ -7,31 +7,20 @@ const Question = require('../models/Question');
 const QuestionVote = require('../models/QuestionVote');
 const requireAuth = require('../middleware/requireAuth');
 const requireRole = require('../middleware/requireRole');
+const { questionAccess, QuestionAccessError } = require('../lib/questionAccess');
 
 const router = Router();
 const voteRoutes = Router();
 
 router.use('/:eventId/questions', requireAuth, async (req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  const { eventId } = req.params;
-  if (!/^[a-f\d]{24}$/i.test(eventId)) {
-    return res.status(404).json({ message: 'Event not found.' });
-  }
   try {
-    const user = await User.findById(req.auth.userId).select('role').lean();
-    if (!user) return res.status(401).json({ message: 'Your account is no longer available.' });
-    const event = await Event.findById(eventId).select('title organizerId').lean();
-    if (!event) return res.status(404).json({ message: 'Event not found.' });
-    const organizer = user.role === 'ORGANIZER' && String(event.organizerId) === user._id.toString();
-    const attendee = user.role === 'ATTENDEE' && await Registration.exists({
-      eventId, userId: user._id, status: { $in: ['CONFIRMED', 'CHECKED_IN'] },
-    });
-    if (!organizer && !attendee) {
-      return res.status(403).json({ message: 'Only registered attendees and the event Organizer can access questions.' });
-    }
-    req.questionAccess = { event, canAsk: Boolean(attendee) };
+    req.questionAccess = await questionAccess(req.params.eventId, req.auth.userId);
     return next();
   } catch (error) {
+    if (error instanceof QuestionAccessError) {
+      return res.status(error.status).json({ message: error.message });
+    }
     console.error('Unable to authorize event questions:', error.name);
     return res.status(500).json({ message: 'Unable to access event questions. Try again.' });
   }
@@ -118,6 +107,7 @@ router.post('/:eventId/questions', async (req, res) => {
     const question = await Question.create({
       eventId: req.params.eventId, userId: req.auth.userId, content: content.trim(),
     });
+    req.app.get('questionRealtime')?.publish(question.eventId);
     await question.populate({ path: 'userId', select: 'name -_id' });
     return res.status(201).json(publicQuestion(question));
   } catch (error) {
@@ -147,6 +137,7 @@ voteRoutes.patch('/:questionId/status', requireAuth, requireRole('ORGANIZER'), a
       { returnDocument: 'after', runValidators: true }
     ).select('status').lean();
     if (!updated) return res.status(404).json({ message: 'Question not found.' });
+    req.app.get('questionRealtime')?.publish(question.eventId);
     return res.json({ _id: updated._id, status: updated.status });
   } catch (error) {
     console.error('Unable to update question status:', error.name);
@@ -176,6 +167,7 @@ voteRoutes.post('/:questionId/votes', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'Register for this event before voting on questions.' });
     }
     await QuestionVote.create({ questionId, userId: user._id });
+    req.app.get('questionRealtime')?.publish(question.eventId);
     return res.status(201).json({
       questionId,
       voteCount: await QuestionVote.countDocuments({ questionId }),

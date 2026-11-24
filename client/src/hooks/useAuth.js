@@ -97,6 +97,7 @@ export function useAuth() {
     checking,
     error,
     hasToken: Boolean(token),
+    accessToken: token,
     signIn,
     signOut,
     retrySession,
