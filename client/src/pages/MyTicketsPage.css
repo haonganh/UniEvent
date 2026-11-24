@@ -67,7 +67,8 @@
   gap: 12px;
   margin-top: 12px;
 }
-.my-ticket-actions a {
+.my-ticket-actions a,
+.my-ticket-actions .my-ticket-calendar {
   font-size: 14px;
   font-weight: 650;
 }
