@@ -68,9 +68,20 @@
   margin-top: 12px;
 }
 .my-ticket-actions a,
-.my-ticket-actions .my-ticket-calendar {
+.my-ticket-calendar {
   font-size: 14px;
   font-weight: 650;
+}
+.my-ticket-calendar {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.my-ticket-calendar:hover:not(:disabled) {
+  color: var(--blue-dark);
 }
 .my-ticket-confirm {
   padding-top: 12px;
