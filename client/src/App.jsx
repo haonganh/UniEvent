@@ -15,6 +15,7 @@ const pageTitles = {
   '/create-account': 'Create account',
   '/events': 'Campus events',
   '/organizer/events': 'My Events',
+  '/organizer/events/new': 'Create event',
   '/my-tickets': 'My Tickets',
 }
 
@@ -28,6 +29,12 @@ function App() {
   const auth = useAuth()
   const eventId = /^\/events\/([^/]+)$/.exec(page)?.[1]
   const questionsEventId = /^\/events\/([^/]+)\/questions$/.exec(page)?.[1]
+  const managedEvent =
+    /^\/organizer\/events\/([^/]+)(?:\/(overview|registrations|check-in|questions|edit))?$/.exec(
+      page,
+    )
+  const creatingEvent = page === '/organizer/events/new'
+  const organizerPage = page === '/organizer/events' || Boolean(managedEvent)
 
   useEffect(() => {
     const updatePage = () => setPage(currentPage())
@@ -40,13 +47,15 @@ function App() {
       pageTitles[page] ??
       (questionsEventId
         ? 'Event Q&A'
-        : eventId
-          ? 'Event details'
-          : 'Page not found')
+        : organizerPage
+          ? 'Manage event'
+          : eventId
+            ? 'Event details'
+            : 'Page not found')
     document.title = title + ' | UniEvent'
     mainRef.current?.focus()
     window.scrollTo(0, 0)
-  }, [eventId, questionsEventId, page])
+  }, [eventId, questionsEventId, organizerPage, page])
 
   function signOut() {
     auth.signOut()
@@ -86,9 +95,7 @@ function App() {
                 {auth.user.role === 'ORGANIZER' && (
                   <a
                     href="#/organizer/events"
-                    aria-current={
-                      page === '/organizer/events' ? 'page' : undefined
-                    }
+                    aria-current={organizerPage ? 'page' : undefined}
                   >
                     My Events
                   </a>
@@ -227,13 +234,15 @@ function App() {
               )}
             </section>
           )
-        ) : page === '/organizer/events' ? (
+        ) : organizerPage ? (
           auth.checking ? (
             <p className="empty-state" role="status">
               Checking session...
             </p>
           ) : auth.user?.role === 'ORGANIZER' ? (
             <OrganizerEventsPage
+              eventId={creatingEvent ? undefined : managedEvent?.[1]}
+              view={creatingEvent ? 'create' : managedEvent?.[2]}
               request={auth.request}
               onSessionExpired={auth.expireSession}
               onSignOut={signOut}
@@ -249,7 +258,11 @@ function App() {
           ) : (
             <section className="empty-state">
               <h1>Sign in to manage events</h1>
-              <a className="button button-primary" href="#/sign-in">
+              <a
+                className="button button-primary"
+                href="#/sign-in"
+                onClick={() => setAfterSignIn(page)}
+              >
                 Sign in
               </a>
             </section>

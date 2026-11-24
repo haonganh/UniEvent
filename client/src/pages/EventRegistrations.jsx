@@ -20,7 +20,6 @@ export default function EventRegistrations({
   eventId,
   request,
   onSessionExpired,
-  onBack,
 }) {
   const [draft, setDraft] = useState('')
   const [search, setSearch] = useState('')
@@ -65,13 +64,6 @@ export default function EventRegistrations({
 
   return (
     <div className="event-registrations">
-      <button
-        type="button"
-        className="button button-secondary"
-        onClick={onBack}
-      >
-        Back to My Events
-      </button>
       <form className="event-registration-filters" onSubmit={submitSearch}>
         <label className="organizer-field">
           Name or email

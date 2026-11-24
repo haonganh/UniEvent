@@ -11,6 +11,7 @@ export default function QuestionsPage({
   request,
   onSessionExpired,
   organizer,
+  embedded = false,
 }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -220,14 +221,24 @@ export default function QuestionsPage({
   }
 
   return (
-    <section className="questions-page" aria-labelledby="questions-heading">
-      <a
-        className="questions-back"
-        href={organizer ? '#/organizer/events' : '#/my-tickets'}
-      >
-        {organizer ? 'Back to My Events' : 'Back to My Tickets'}
-      </a>
-      <h1 id="questions-heading">Event Q&amp;A</h1>
+    <section
+      className={
+        'questions-page' + (embedded ? ' questions-page-embedded' : '')
+      }
+      aria-labelledby={embedded ? undefined : 'questions-heading'}
+      aria-label={embedded ? 'Event Q&A' : undefined}
+    >
+      {!embedded && (
+        <>
+          <a
+            className="questions-back"
+            href={organizer ? '#/organizer/events' : '#/my-tickets'}
+          >
+            {organizer ? 'Back to My Events' : 'Back to My Tickets'}
+          </a>
+          <h1 id="questions-heading">Event Q&amp;A</h1>
+        </>
+      )}
       {error ? (
         <div className="questions-feedback">
           <p role="alert">{error}</p>
@@ -244,7 +255,9 @@ export default function QuestionsPage({
         <p role="status">Loading questions…</p>
       ) : (
         <>
-          <h2 className="questions-event-title">{data.event.title}</h2>
+          {!embedded && (
+            <h2 className="questions-event-title">{data.event.title}</h2>
+          )}
           {data.canAsk ? (
             <form className="questions-composer" onSubmit={send}>
               <label htmlFor="question-content">Your question</label>

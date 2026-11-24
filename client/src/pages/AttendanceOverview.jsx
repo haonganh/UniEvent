@@ -4,7 +4,6 @@ export default function AttendanceOverview({
   eventId,
   request,
   onSessionExpired,
-  onBack,
 }) {
   const [stats, setStats] = useState(null)
   const [error, setError] = useState('')
@@ -33,15 +32,6 @@ export default function AttendanceOverview({
 
   return (
     <div className="attendance-overview">
-      <div className="attendance-actions">
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onBack}
-        >
-          Back to My Events
-        </button>
-      </div>
       <section
         className="organizer-panel attendance-panel"
         aria-labelledby="attendance-heading"
