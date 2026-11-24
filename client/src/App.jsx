@@ -178,6 +178,7 @@ function App() {
             <QuestionsPage
               key={questionsEventId + auth.user.id}
               eventId={questionsEventId}
+              accessToken={auth.accessToken}
               request={auth.request}
               onSessionExpired={auth.expireSession}
               organizer={auth.user.role === 'ORGANIZER'}
@@ -241,6 +242,7 @@ function App() {
             </p>
           ) : auth.user?.role === 'ORGANIZER' ? (
             <OrganizerEventsPage
+              accessToken={auth.accessToken}
               eventId={creatingEvent ? undefined : managedEvent?.[1]}
               view={creatingEvent ? 'create' : managedEvent?.[2]}
               request={auth.request}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { io } from 'socket.io-client'
 import './QuestionsPage.css'
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -8,6 +9,7 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
 
 export default function QuestionsPage({
   eventId,
+  accessToken,
   request,
   onSessionExpired,
   organizer,
@@ -25,20 +27,31 @@ export default function QuestionsPage({
   const [syncError, setSyncError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [notice, setNotice] = useState('')
+  const [live, setLive] = useState(false)
   const input = useRef(null)
   const loadedPages = useRef(1)
   const revision = useRef(0)
   const busyRef = useRef(false)
+  const socketRef = useRef(null)
+  const refreshFeed = useRef(null)
+  const flushFeed = useRef(null)
   const path = '/events/' + eventId + '/questions'
   const listPath = path + '?sort=' + sort
   const busy = sending || loadingMore || Boolean(votingId) || Boolean(statusId)
 
   useEffect(() => {
     busyRef.current = busy
+    flushFeed.current?.()
   }, [busy])
 
   useEffect(() => {
-    const feed = { active: true, fetching: false, hasLoaded: false }
+    const feed = {
+      active: true,
+      fetching: false,
+      hasLoaded: false,
+      pending: false,
+      retry: false,
+    }
     const controller = new AbortController()
 
     async function load(background = false) {
@@ -48,6 +61,7 @@ export default function QuestionsPage({
       )
         return
       feed.fetching = true
+      feed.pending = false
       const version = revision.current
       try {
         let result = await request(listPath, { signal: controller.signal })
@@ -71,7 +85,12 @@ export default function QuestionsPage({
           }
         }
         if (feed.active && revision.current === version) {
+          if (background && busyRef.current) {
+            feed.pending = true
+            return
+          }
           feed.hasLoaded = true
+          feed.retry = false
           setData(result)
           setSyncError('')
         }
@@ -82,28 +101,74 @@ export default function QuestionsPage({
           feed.hasLoaded = false
           setError(failure.message)
         } else {
+          feed.retry = true
           setSyncError(
             'Live updates could not be loaded. Retrying automatically.',
           )
         }
       } finally {
         feed.fetching = false
+        flush()
       }
     }
 
+    function flush() {
+      if (feed.active && feed.pending) void load(true)
+    }
+
+    function queueRefresh() {
+      feed.pending = true
+      flush()
+    }
+
+    refreshFeed.current = queueRefresh
+    flushFeed.current = flush
     load()
-    const timer = window.setInterval(() => load(true), 10000)
+    const timer = window.setInterval(() => {
+      if (!socketRef.current?.connected || feed.retry) queueRefresh()
+    }, 10000)
     const onVisible = () => {
-      if (!document.hidden) load(true)
+      if (!document.hidden) queueRefresh()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       feed.active = false
+      refreshFeed.current = null
+      flushFeed.current = null
       controller.abort()
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [request, listPath, attempt, onSessionExpired])
+
+  useEffect(() => {
+    if (!accessToken) return
+    const socket = io({
+      auth: { token: accessToken, eventId },
+      autoConnect: false,
+    })
+    socketRef.current = socket
+    const refresh = () => refreshFeed.current?.()
+    const onConnect = () => {
+      setLive(true)
+      refresh()
+    }
+    const onDisconnect = () => {
+      setLive(false)
+      refresh()
+    }
+    socket.on('qa:changed', refresh)
+    socket.on('connect', onConnect)
+    socket.on('disconnect', onDisconnect)
+    socket.connect()
+    return () => {
+      socket.off('qa:changed', refresh)
+      socket.off('connect', onConnect)
+      socket.off('disconnect', onDisconnect)
+      socket.disconnect()
+      socketRef.current = null
+    }
+  }, [accessToken, eventId])
 
   function refreshList() {
     revision.current++
@@ -302,7 +367,9 @@ export default function QuestionsPage({
             </p>
           )}
           <p className="questions-live-note">
-            Updates every 10 seconds while this tab is visible.
+            {live
+              ? 'Live updates connected.'
+              : 'Updates every 10 seconds while this tab is visible.'}
           </p>
           {syncError && (
             <p className="questions-sync-warning" role="status">
