@@ -158,6 +158,76 @@ a.organizer-side-link:hover {
   color: #48566a;
 }
 
+.organizer-status.is-cancelled {
+  background: #fcece9;
+  color: #8e2f29;
+}
+
+.organizer-event-action-list .organizer-cancel-action {
+  color: #8e2f29;
+}
+
+.organizer-cancellation-message,
+.organizer-cancel-form {
+  margin-bottom: 20px;
+  border-left: 3px solid #ae4138;
+  background: #fdf3f1;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.organizer-cancellation-message p {
+  white-space: pre-wrap;
+}
+
+.organizer-cancellation-message p:last-child {
+  margin-bottom: 0;
+}
+
+.organizer-cancel-form {
+  display: grid;
+  gap: 10px;
+}
+
+.organizer-cancel-form p {
+  margin: 0;
+}
+
+.organizer-cancel-form label {
+  display: grid;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.organizer-cancel-form textarea {
+  width: 100%;
+  max-width: 540px;
+  padding: 8px 10px;
+  border: 1px solid #a8b8cc;
+  border-radius: 5px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.organizer-cancel-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.organizer-cancel-form .button.organizer-cancel-submit {
+  color: #fff;
+  background: #9d3028;
+  border-color: #9d3028;
+}
+
+.organizer-cancel-form .button.organizer-cancel-submit:hover:not(:disabled) {
+  background: #812620;
+  border-color: #812620;
+}
+
 .organizer-table .organizer-manage-cell {
   text-align: right;
   width: 1%;
