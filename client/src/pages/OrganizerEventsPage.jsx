@@ -4,6 +4,7 @@ import CheckInForm from './CheckInForm'
 import AttendanceOverview from './AttendanceOverview'
 import EventRegistrations from './EventRegistrations'
 import QuestionsPage from './QuestionsPage'
+import EventFeedback from './EventFeedback'
 import './OrganizerEventsPage.css'
 
 const startsAt = new Intl.DateTimeFormat('en-GB', {
@@ -16,6 +17,7 @@ const eventSections = [
   ['registrations', 'Registrations'],
   ['check-in', 'Check in'],
   ['questions', 'Q&A'],
+  ['feedback', 'Feedback'],
 ]
 
 function eventPath(eventId, section) {
@@ -325,6 +327,14 @@ export default function OrganizerEventsPage({
             )}
             {view === 'check-in' && (
               <CheckInForm
+                key={eventId}
+                eventId={eventId}
+                request={request}
+                onSessionExpired={onSessionExpired}
+              />
+            )}
+            {view === 'feedback' && (
+              <EventFeedback
                 key={eventId}
                 eventId={eventId}
                 request={request}

@@ -7,6 +7,14 @@ const registrationSchema = new mongoose.Schema({
   registeredAt: { type: Date, required: true },
   cancelledAt: { type: Date, default: null },
   checkedInAt: { type: Date, default: null },
+  feedback: {
+    type: new mongoose.Schema({
+      rating: { type: Number, required: true, min: 1, max: 5, validate: Number.isInteger },
+      comment: { type: String, default: '', trim: true, maxlength: 500 },
+      submittedAt: { type: Date, required: true },
+    }, { _id: false }),
+    select: false,
+  },
   ticketNonce: { type: String, select: false },
   ticketCodeHash: { type: String, select: false },
 }, { timestamps: true });

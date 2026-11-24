@@ -1,8 +1,9 @@
 export class ApiError extends Error {
-  constructor(message, status = 0) {
+  constructor(message, status = 0, code) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -52,6 +53,7 @@ export async function apiRequest(path, { responseType, ...options } = {}) {
     throw new ApiError(
       data.message || 'Something went wrong. Please try again.',
       response.status,
+      data.code,
     )
   return data
 }

@@ -335,6 +335,23 @@ a.organizer-side-link:hover {
   line-height: 1;
 }
 
+.event-feedback-comments {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-feedback-comments li {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.event-feedback-comments p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .attendance-progress {
   display: block;
   width: 100%;

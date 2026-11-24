@@ -276,7 +276,7 @@ myRegistrationsRouter.get('/registrations', attendeeOnly, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     const records = await Registration.find({ userId: req.auth.userId })
-      .select('+ticketNonce +ticketCodeHash')
+      .select('+ticketNonce +ticketCodeHash +feedback')
       .populate({ path: 'eventId', select: 'title startAt endAt mode location status' })
       .sort({ registeredAt: -1, _id: -1 })
       .lean();
@@ -284,6 +284,7 @@ myRegistrationsRouter.get('/registrations', attendeeOnly, async (req, res) => {
       const event = record.eventId;
       return {
         ...registrationResponse(record),
+        hasFeedback: Boolean(record.feedback),
         eventId: event?._id ?? null,
         event: event ? {
           title: event.title,

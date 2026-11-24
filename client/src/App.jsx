@@ -30,7 +30,7 @@ function App() {
   const eventId = /^\/events\/([^/]+)$/.exec(page)?.[1]
   const questionsEventId = /^\/events\/([^/]+)\/questions$/.exec(page)?.[1]
   const managedEvent =
-    /^\/organizer\/events\/([^/]+)(?:\/(overview|registrations|check-in|questions|edit))?$/.exec(
+    /^\/organizer\/events\/([^/]+)(?:\/(overview|registrations|check-in|questions|feedback|edit))?$/.exec(
       page,
     )
   const creatingEvent = page === '/organizer/events/new'
