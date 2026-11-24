@@ -6,6 +6,8 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs')
 const User = require('./models/User')
 const express = require('express');
+const swaggerUi = require('swagger-ui-express');
+const openApi = require('./openapi.json');
 const mongoose = require('mongoose');
 const Event = require('./models/Event');
 const eventRoutes = require('./routes/events');
@@ -19,6 +21,16 @@ const app = express();
 const port = process.env.PORT || 3000;
 
 app.use(express.json());
+
+app.get('/api/openapi.json', (_req, res) => res.json(openApi));
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(undefined, {
+  customSiteTitle: 'UniEvent API Documentation',
+  swaggerOptions: {
+    url: '/api/openapi.json',
+    validatorUrl: null,
+    persistAuthorization: false,
+  },
+}));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'UniEvent API is running' });

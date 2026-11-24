@@ -2,6 +2,16 @@
 
 Run `npm run dev` in this directory. Run `npm test` to check authorization and event management. The registration and Q&A integration tests require a local replica set and are skipped unless `UNIEVENT_TEST_MONGODB_PORT` is set. Tests do not connect to Atlas.
 
+## Swagger API reference
+
+With the backend running, open [Swagger UI](http://127.0.0.1:3000/api/docs/) or download the [OpenAPI 3.0 specification](http://127.0.0.1:3000/api/openapi.json). Use the configured backend port if it differs from 3000.
+
+1. Sign in with **POST /auth/login** in Swagger UI. Use a development account.
+2. Copy the returned `accessToken` into **Authorize**. Swagger UI adds the Bearer header.
+3. Open an operation, select **Try it out**, enter any required values, and select **Execute**. Use a development event for requests that change data.
+
+The OpenAPI paths are relative to the `/api` server URL, so `/events` in Swagger UI calls `/api/events`. When deploying, open `/api/docs/` on the public backend host and keep `/api/openapi.json` accessible on the same host. For Postman, import `openapi.json` and set the base URL to the backend origin followed by `/api`.
+
 ## Organizer access in Postman
 
 1. Call `POST /api/auth/login` using a demo account. Copy the returned `accessToken` into Postman without copying it into a shared request or screenshot.
@@ -103,6 +113,6 @@ Votes already recorded remain counted if an Attendee later cancels. Cancellation
 
 This records that the Organizer answered the question during the event; it does not store a written answer.
 
-The website checks Q&A updates every 10 seconds while the tab is visible, and checks again when returning to it. It refreshes the loaded question pages without clearing draft text. Updates pause during submission, voting, status changes or loading more questions, and in hidden tabs. Temporary network errors keep the current list visible and show a retry notice; revoked access and expired sessions are handled separately. Leaving the page removes the timer and cancels pending list requests.
+The website re-fetches Q&A when it receives a Socket.IO update. If the live connection is unavailable, it checks periodically while the tab is visible and checks again when returning to it. It refreshes the loaded question pages without clearing draft text. Updates pause during submission, voting, status changes or loading more questions, and in hidden tabs. Temporary network errors keep the current list visible and show a retry notice; revoked access and expired sessions are handled separately. Leaving the page removes the timer and cancels pending list requests.
 
 To demo, open an Attendee session and the owning Organizer in separate windows. Keep the Attendee Q&A tab visible, mark a question as answered in the Organizer window and verify the Attendee status changes within the next refresh without reloading the page.
