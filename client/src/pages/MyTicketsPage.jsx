@@ -88,7 +88,7 @@ function Ticket({ record, onCancel, busy, now }) {
             {event?.isPublic && <a href={'#/events/' + eventId}>View event</a>}
             {calendar && (
               <button
-                className="text-button my-ticket-calendar"
+                className="my-ticket-calendar"
                 type="button"
                 disabled={busy}
                 aria-label={'Add ' + title + ' to calendar'}
