@@ -18,4 +18,6 @@ const eventSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+eventSchema.index({ status: 1, startAt: 1, _id: 1 });
+
 module.exports = mongoose.model('Event', eventSchema);

@@ -24,6 +24,57 @@ function parseTimestamp(value) {
   return timestamp;
 }
 
+router.get('/', async (req, res) => {
+  const filter = { status: 'PUBLISHED' };
+  try {
+    // Keep the original array response for clients that do not request browsing.
+    if (Object.keys(req.query).length === 0) {
+      return res.json(await Event.find(filter).sort({ startAt: 1 }).lean());
+    }
+
+    const { q = '', mode, from, until, available, page: rawPage = '1' } = req.query;
+    const pageSize = 9;
+    const page = typeof rawPage === 'string' ? Number(rawPage) : NaN;
+    const start = from === undefined ? null : parseTimestamp(from);
+    const end = until === undefined ? null : parseTimestamp(until);
+    if (typeof q !== 'string' || q.length > 100 ||
+        (mode !== undefined && !['ONLINE', 'OFFLINE'].includes(mode)) ||
+        (available !== undefined && !['true', 'false'].includes(available)) ||
+        (from !== undefined && !start) || (until !== undefined && !end) ||
+        (start && end && start >= end) ||
+        !Number.isSafeInteger(page * pageSize) || !/^[1-9]\d*$/.test(rawPage)) {
+      return res.status(400).json({ message: 'Invalid event search, filters, or page.' });
+    }
+
+    const search = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (search) filter.title = { $regex: search, $options: 'i' };
+    if (mode) filter.mode = mode;
+    if (start || end || available === 'true') {
+      filter.startAt = {
+        ...(start ? { $gte: start } : {}),
+        ...(end ? { $lt: end } : {}),
+      };
+    }
+    if (available === 'true') {
+      const now = new Date();
+      filter.startAt.$gt = now;
+      filter.registrationDeadline = { $gt: now };
+      filter.$expr = { $gt: ['$capacity', { $ifNull: ['$reservedCount', 0] }] };
+    }
+
+    const rows = await Event.find(filter)
+      .select('title description startAt mode location capacity reservedCount')
+      .sort({ startAt: 1, _id: 1 })
+      .skip((page - 1) * pageSize)
+      .limit(pageSize + 1)
+      .lean();
+    return res.json({ events: rows.slice(0, pageSize), page, hasNextPage: rows.length > pageSize });
+  } catch (error) {
+    console.error('Could not load events:', error.name);
+    return res.status(500).json({ message: 'Unable to load events.' });
+  }
+});
+
 router.get('/:eventId', async (req, res) => {
   const { eventId } = req.params;
   if (!/^[a-f\d]{24}$/i.test(eventId)) {
