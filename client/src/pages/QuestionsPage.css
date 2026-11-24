@@ -7,6 +7,11 @@
   display: inline-block;
   margin-bottom: 24px;
 }
+.questions-page-embedded {
+  max-width: 860px;
+  margin: 0;
+  padding: 0;
+}
 .questions-page h1 { margin-bottom: 8px; }
 .questions-event-title {
   margin: 0 0 28px;

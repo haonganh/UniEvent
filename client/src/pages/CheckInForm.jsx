@@ -6,12 +6,7 @@ const timeFormat = new Intl.DateTimeFormat('en-GB', {
   timeStyle: 'short',
 })
 
-export default function CheckInForm({
-  eventId,
-  request,
-  onSessionExpired,
-  onBack,
-}) {
+export default function CheckInForm({ eventId, request, onSessionExpired }) {
   const [ticketCode, setTicketCode] = useState('')
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
@@ -114,14 +109,6 @@ export default function CheckInForm({
         </div>
       )}
       <div className="organizer-form-actions">
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onBack}
-          disabled={submitting}
-        >
-          Back to My Events
-        </button>
         <button
           type="submit"
           className="button button-primary"

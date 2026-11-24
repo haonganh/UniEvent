@@ -3,14 +3,88 @@ import EventForm from './EventForm'
 import CheckInForm from './CheckInForm'
 import AttendanceOverview from './AttendanceOverview'
 import EventRegistrations from './EventRegistrations'
+import QuestionsPage from './QuestionsPage'
 import './OrganizerEventsPage.css'
 
 const startsAt = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
   timeStyle: 'short',
 })
+const eventsPath = '#/organizer/events'
+const eventSections = [
+  ['overview', 'Overview'],
+  ['registrations', 'Registrations'],
+  ['check-in', 'Check in'],
+  ['questions', 'Q&A'],
+]
+
+function eventPath(eventId, section) {
+  return eventsPath + '/' + eventId + '/' + section
+}
+
+function EventStatus({ status }) {
+  const hidden = status === 'HIDDEN'
+  return (
+    <span className={'organizer-status' + (hidden ? ' is-hidden' : '')}>
+      {hidden ? 'Hidden' : 'Published'}
+    </span>
+  )
+}
+
+function EventActions({ event, busy, onEdit, onVisibilityChange }) {
+  const disclosure = useRef(null)
+  const summary = useRef(null)
+
+  function close() {
+    disclosure.current.open = false
+  }
+
+  return (
+    <details
+      className="organizer-event-actions"
+      ref={disclosure}
+      onBlur={(interaction) => {
+        if (!interaction.currentTarget.contains(interaction.relatedTarget))
+          close()
+      }}
+      onKeyDown={(interaction) => {
+        if (interaction.key === 'Escape' && interaction.currentTarget.open) {
+          interaction.preventDefault()
+          close()
+          summary.current.focus()
+        }
+      }}
+    >
+      <summary
+        ref={summary}
+        className="button button-secondary"
+        aria-label="Event actions"
+      >
+        ⋯
+      </summary>
+      <div className="organizer-event-action-list">
+        <a href={eventPath(event._id, 'edit')} onClick={onEdit}>
+          Edit event
+        </a>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            close()
+            summary.current.focus()
+            onVisibilityChange(event)
+          }}
+        >
+          {event.status === 'HIDDEN' ? 'Publish event' : 'Hide event'}
+        </button>
+      </div>
+    </details>
+  )
+}
 
 export default function OrganizerEventsPage({
+  eventId,
+  view = 'overview',
   request,
   onSessionExpired,
   onSignOut,
@@ -20,14 +94,13 @@ export default function OrganizerEventsPage({
   const [actionError, setActionError] = useState('')
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState(null)
-  const [editor, setEditor] = useState(null)
-  const [checkInEvent, setCheckInEvent] = useState(null)
-  const [overviewEvent, setOverviewEvent] = useState(null)
-  const [registrationsEvent, setRegistrationsEvent] = useState(null)
   const [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
   const heading = useRef(null)
-  const detailEvent = registrationsEvent || overviewEvent || checkInEvent
+  const detailEvent = events.find((event) => event._id === eventId)
+  const creating = view === 'create'
+  const editing = view === 'edit'
+  const showingList = !eventId && !creating
 
   useEffect(() => {
     let active = true
@@ -50,7 +123,7 @@ export default function OrganizerEventsPage({
 
   useEffect(() => {
     heading.current?.focus()
-  }, [editor, checkInEvent, overviewEvent, registrationsEvent])
+  }, [eventId, view])
 
   function refresh() {
     setLoading(true)
@@ -70,18 +143,19 @@ export default function OrganizerEventsPage({
   }
 
   async function save(payload) {
-    const editing = Boolean(editor.event)
+    const editingPath = window.location.hash
     try {
-      const saved = await request(
-        editing ? '/events/' + editor.event._id : '/events',
-        {
-          method: editing ? 'PATCH' : 'POST',
-          body: JSON.stringify(payload),
-        },
-      )
+      const saved = await request(editing ? '/events/' + eventId : '/events', {
+        method: editing ? 'PATCH' : 'POST',
+        body: JSON.stringify(payload),
+      })
       updateList(saved)
-      setEditor(null)
-      setNotice(editing ? 'Changes saved.' : 'Event published.')
+      if (window.location.hash === editingPath) {
+        window.location.hash = editing
+          ? eventPath(eventId, 'overview')
+          : eventsPath
+        setNotice(editing ? 'Changes saved.' : 'Event published.')
+      }
     } catch (error) {
       if (error.status === 401) onSessionExpired()
       else throw error
@@ -112,8 +186,7 @@ export default function OrganizerEventsPage({
     }
   }
 
-  function openEditor(event = null) {
-    setEditor({ event })
+  function clearFeedback() {
     setNotice('')
     setActionError('')
   }
@@ -123,17 +196,14 @@ export default function OrganizerEventsPage({
       <aside className="organizer-sidebar">
         <nav aria-label="Organizer navigation">
           <span className="organizer-sidebar-label">Organizer</span>
-          {editor || detailEvent ? (
-            <span className="organizer-side-link">My Events</span>
-          ) : (
-            <a
-              className="organizer-side-link"
-              href="#/organizer/events"
-              aria-current="page"
-            >
-              My Events
-            </a>
-          )}
+          <a
+            className="organizer-side-link"
+            href={eventsPath}
+            aria-current={showingList ? 'page' : undefined}
+            onClick={clearFeedback}
+          >
+            My Events
+          </a>
         </nav>
         <button
           type="button"
@@ -145,84 +215,134 @@ export default function OrganizerEventsPage({
       </aside>
 
       <section className="organizer-content" aria-labelledby="organizer-title">
+        {!showingList && (
+          <a
+            className="organizer-back-link"
+            href={eventsPath}
+            onClick={clearFeedback}
+          >
+            Back to My Events
+          </a>
+        )}
         <div className="organizer-heading">
           <div>
             <h1 id="organizer-title" tabIndex={-1} ref={heading}>
-              {registrationsEvent
-                ? 'Registrations'
-                : overviewEvent
-                  ? 'Event overview'
-                  : checkInEvent
-                    ? 'Check in attendees'
-                    : editor
-                      ? editor.event
-                        ? 'Edit event'
-                        : 'Create event'
-                      : 'My Events'}
+              {creating
+                ? 'Create event'
+                : editing
+                  ? 'Edit event'
+                  : (detailEvent?.title ??
+                    (eventId ? 'Manage event' : 'My Events'))}
             </h1>
-            <p>
-              {detailEvent
-                ? detailEvent.title
-                : editor
+            {detailEvent && !editing ? (
+              <EventStatus status={detailEvent.status} />
+            ) : (
+              <p>
+                {creating || editing
                   ? 'Set the details attendees will see.'
-                  : 'Manage the campus events you organize.'}
-            </p>
+                  : showingList
+                    ? 'Manage the campus events you organize.'
+                    : detailEvent?.title}
+              </p>
+            )}
           </div>
-          {!editor && !detailEvent && (
-            <button
-              type="button"
+          {showingList && !loading && !listError && (
+            <a
+              href={eventsPath + '/new'}
               className="button button-primary"
-              disabled={!!busyId || loading || !!listError}
-              onClick={() => openEditor()}
+              onClick={clearFeedback}
             >
               <span aria-hidden="true">+</span> Create event
-            </button>
+            </a>
+          )}
+          {detailEvent && !editing && (
+            <EventActions
+              key={eventId + view}
+              event={detailEvent}
+              busy={!!busyId}
+              onEdit={clearFeedback}
+              onVisibilityChange={changeVisibility}
+            />
           )}
         </div>
 
-        {registrationsEvent ? (
-          <EventRegistrations
-            eventId={registrationsEvent._id}
-            request={request}
-            onSessionExpired={onSessionExpired}
-            onBack={() => setRegistrationsEvent(null)}
-          />
-        ) : overviewEvent ? (
-          <AttendanceOverview
-            eventId={overviewEvent._id}
-            request={request}
-            onSessionExpired={onSessionExpired}
-            onBack={() => setOverviewEvent(null)}
-          />
-        ) : checkInEvent ? (
-          <CheckInForm
-            eventId={checkInEvent._id}
-            request={request}
-            onSessionExpired={onSessionExpired}
-            onBack={() => setCheckInEvent(null)}
-          />
-        ) : editor ? (
+        {notice && (
+          <p className="organizer-notice" role="status">
+            {notice}
+          </p>
+        )}
+        {actionError && (
+          <p className="form-error" role="alert">
+            {actionError}
+          </p>
+        )}
+        {creating || (editing && detailEvent) ? (
           <EventForm
-            event={editor.event}
+            key={eventId ?? 'new'}
+            event={editing ? detailEvent : null}
             onSave={save}
-            onCancel={() => setEditor(null)}
+            onCancel={() => {
+              window.location.hash = editing
+                ? eventPath(eventId, 'overview')
+                : eventsPath
+            }}
             onConflict={() => {
-              setEditor(null)
+              window.location.hash = editing
+                ? eventPath(eventId, 'overview')
+                : eventsPath
               refresh()
             }}
           />
+        ) : detailEvent ? (
+          <>
+            <nav className="organizer-event-nav" aria-label="Manage event">
+              {eventSections.map(([id, label]) => (
+                <a
+                  key={id}
+                  href={eventPath(eventId, id)}
+                  aria-current={view === id ? 'page' : undefined}
+                >
+                  {label}
+                </a>
+              ))}
+            </nav>
+            {view === 'registrations' && (
+              <EventRegistrations
+                key={eventId}
+                eventId={eventId}
+                request={request}
+                onSessionExpired={onSessionExpired}
+              />
+            )}
+            {view === 'overview' && (
+              <AttendanceOverview
+                key={eventId}
+                eventId={eventId}
+                request={request}
+                onSessionExpired={onSessionExpired}
+              />
+            )}
+            {view === 'check-in' && (
+              <CheckInForm
+                key={eventId}
+                eventId={eventId}
+                request={request}
+                onSessionExpired={onSessionExpired}
+              />
+            )}
+            {view === 'questions' && (
+              <QuestionsPage
+                key={eventId}
+                eventId={eventId}
+                request={request}
+                onSessionExpired={onSessionExpired}
+                organizer
+                embedded
+              />
+            )}
+          </>
         ) : (
           <>
-            {notice && (
-              <p className="organizer-notice" role="status">
-                {notice}
-              </p>
-            )}
-            {actionError && (
-              <p className="form-error" role="alert">
-                {actionError}
-              </p>
-            )}
             {loading ? (
               <p className="organizer-panel" role="status">
                 Loading your events…
@@ -238,17 +358,14 @@ export default function OrganizerEventsPage({
                   Try again
                 </button>
               </div>
+            ) : eventId ? (
+              <p className="organizer-panel" role="status">
+                This event is unavailable in My Events.
+              </p>
             ) : events.length === 0 ? (
               <div className="organizer-panel">
                 <h2>No events yet</h2>
                 <p>Create an event to start accepting registrations.</p>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  onClick={() => openEditor()}
-                >
-                  Create event
-                </button>
               </div>
             ) : (
               <div
@@ -264,106 +381,43 @@ export default function OrganizerEventsPage({
                       <th scope="col">Starts</th>
                       <th scope="col">Registered / capacity</th>
                       <th scope="col">Status</th>
-                      <th scope="col">Actions</th>
+                      <th scope="col" className="organizer-manage-cell">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {events.map((event) => {
-                      const hidden = event.status === 'HIDDEN'
-                      return (
-                        <tr key={event._id}>
-                          <th scope="row">
-                            <strong>{event.title}</strong>
-                            <small>
-                              {event.mode === 'ONLINE' ? 'Online' : 'In person'}
-                            </small>
-                          </th>
-                          <td>
-                            <time dateTime={event.startAt}>
-                              {startsAt.format(new Date(event.startAt))}
-                            </time>
-                          </td>
-                          <td className="organizer-count">
-                            {event.reservedCount ?? 0} / {event.capacity}
-                          </td>
-                          <td>
-                            <span
-                              className={
-                                'organizer-status' +
-                                (hidden ? ' is-hidden' : '')
-                              }
-                            >
-                              {hidden ? 'Hidden' : 'Published'}
-                            </span>
-                          </td>
-                          <td>
-                            <div className="organizer-row-actions">
-                              <a
-                                className="button button-secondary button-small"
-                                href={'#/events/' + event._id + '/questions'}
-                              >
-                                Q&amp;A
-                              </a>
-                              <button
-                                type="button"
-                                className="button button-secondary button-small"
-                                disabled={!!busyId}
-                                aria-label={'View overview for ' + event.title}
-                                onClick={() => setOverviewEvent(event)}
-                              >
-                                Overview
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-secondary button-small"
-                                disabled={!!busyId}
-                                aria-label={
-                                  'View registrations for ' + event.title
-                                }
-                                onClick={() => setRegistrationsEvent(event)}
-                              >
-                                Registrations
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-secondary button-small"
-                                disabled={!!busyId}
-                                aria-label={
-                                  'Check in attendees for ' + event.title
-                                }
-                                onClick={() => setCheckInEvent(event)}
-                              >
-                                Check in
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-secondary button-small"
-                                disabled={!!busyId}
-                                aria-label={'Edit ' + event.title}
-                                onClick={() => openEditor(event)}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-secondary button-small"
-                                disabled={!!busyId}
-                                aria-label={
-                                  (hidden ? 'Publish ' : 'Hide ') + event.title
-                                }
-                                onClick={() => changeVisibility(event)}
-                              >
-                                {busyId === event._id
-                                  ? 'Saving…'
-                                  : hidden
-                                    ? 'Publish'
-                                    : 'Hide'}
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
+                    {events.map((event) => (
+                      <tr key={event._id}>
+                        <th scope="row">
+                          <strong>{event.title}</strong>
+                          <small>
+                            {event.mode === 'ONLINE' ? 'Online' : 'In person'}
+                          </small>
+                        </th>
+                        <td>
+                          <time dateTime={event.startAt}>
+                            {startsAt.format(new Date(event.startAt))}
+                          </time>
+                        </td>
+                        <td className="organizer-count">
+                          {event.reservedCount ?? 0} / {event.capacity}
+                        </td>
+                        <td>
+                          <EventStatus status={event.status} />
+                        </td>
+                        <td className="organizer-manage-cell">
+                          <a
+                            className="button button-secondary button-small"
+                            href={eventPath(event._id, 'overview')}
+                            aria-label={'Manage ' + event.title}
+                            onClick={clearFeedback}
+                          >
+                            Manage
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
