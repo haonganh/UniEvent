@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useCurrentTime } from '../hooks/useCurrentTime'
 import { createEventCalendar } from '../lib/eventCalendar'
+import TicketFeedbackForm from './TicketFeedbackForm'
 import './MyTicketsPage.css'
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -14,11 +15,14 @@ const statuses = {
   CHECKED_IN: 'Checked in',
 }
 
-function Ticket({ record, onCancel, busy, now }) {
+function Ticket({ record, onCancel, busy, now, request, onSessionExpired }) {
   const [confirming, setConfirming] = useState(false)
   const [copyNotice, setCopyNotice] = useState('')
   const [calendarError, setCalendarError] = useState('')
+  const [showFeedback, setShowFeedback] = useState(false)
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState(record.hasFeedback)
   const { event, eventId, status, ticketCode } = record
+  const canReview = eventId && status === 'CHECKED_IN' && Date.parse(event?.endAt) <= now
   const title = event?.title ?? 'Event no longer available'
   const canCancel = status === 'CONFIRMED' && Date.parse(event?.startAt) > now
   const calendar = createEventCalendar(record)
@@ -88,13 +92,22 @@ function Ticket({ record, onCancel, busy, now }) {
             {event?.isPublic && <a href={'#/events/' + eventId}>View event</a>}
             {calendar && (
               <button
-                className="my-ticket-calendar"
+                className="my-ticket-action-link"
                 type="button"
                 disabled={busy}
                 aria-label={'Add ' + title + ' to calendar'}
                 onClick={downloadCalendar}
               >
                 Add to calendar
+              </button>
+            )}
+            {canReview && !feedbackSubmitted && !showFeedback && (
+              <button
+                className="my-ticket-action-link"
+                type="button"
+                onClick={() => setShowFeedback(true)}
+              >
+                Leave feedback
               </button>
             )}
             {canCancel && !confirming && (
@@ -108,6 +121,21 @@ function Ticket({ record, onCancel, busy, now }) {
               </button>
             )}
           </div>
+        )}
+        {feedbackSubmitted && (
+          <p className="my-ticket-feedback-status" role="status">Feedback submitted.</p>
+        )}
+        {canReview && showFeedback && !feedbackSubmitted && (
+          <TicketFeedbackForm
+            eventId={eventId}
+            request={request}
+            onSessionExpired={onSessionExpired}
+            onClose={() => setShowFeedback(false)}
+            onSubmitted={() => {
+              setShowFeedback(false)
+              setFeedbackSubmitted(true)
+            }}
+          />
         )}
         {calendarError && (
           <p className="form-error" role="alert">
@@ -283,6 +311,8 @@ export default function MyTicketsPage({ request, onSessionExpired }) {
               onCancel={cancel}
               busy={Boolean(busyId)}
               now={now}
+              request={request}
+              onSessionExpired={onSessionExpired}
             />
           ))}
         </div>
