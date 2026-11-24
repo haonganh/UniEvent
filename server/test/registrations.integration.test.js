@@ -222,6 +222,32 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
   }
 
+  await t.test('question, vote and answer writes notify the event and cancellation removes the attendee', async (context) => {
+    const event = await makeEvent();
+    assert.equal((await request('POST', event.id, first)).status, 201);
+    const organizerSocket = await socketFor(context, event.id, token(organizer));
+    const attendeeSocket = await socketFor(context, event.id, token(first));
+    async function expectUpdate(action) {
+      const seen = [organizerSocket, attendeeSocket].map(socket => once(socket, 'qa:changed', {
+        signal: AbortSignal.timeout(1500),
+      }));
+      const [response, ...packets] = await Promise.all([action(), ...seen]);
+      assert.deepEqual(packets, [[], []]);
+      return response;
+    }
+
+    const added = await expectUpdate(() => questions('POST', event.id, first, 'Will slides be shared?'));
+    assert.equal(added.status, 201);
+    assert.equal((await expectUpdate(() => vote(added.body._id, first))).status, 201);
+    assert.equal((await expectUpdate(() => markStatus(added.body._id, organizer, { status: 'ANSWERED' }))).status, 200);
+    const disconnected = once(attendeeSocket, 'disconnect', { signal: AbortSignal.timeout(1500) });
+    const [cancelled, [reason]] = await Promise.all([request('DELETE', event.id, first), disconnected]);
+    assert.equal(cancelled.status, 200);
+    assert.equal(reason, 'io server disconnect');
+    assert.equal(organizerSocket.connected, true);
+    await assert.rejects(socketFor(context, event.id, token(first)), /Q&A access unavailable/);
+  });
+
   await t.test('only the owning Organizer can mark answers; updates are validated and repeatable', async () => {
     const event = await makeEvent();
     assert.equal((await request('POST', event.id, first)).status, 201);

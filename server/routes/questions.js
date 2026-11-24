@@ -107,6 +107,7 @@ router.post('/:eventId/questions', async (req, res) => {
     const question = await Question.create({
       eventId: req.params.eventId, userId: req.auth.userId, content: content.trim(),
     });
+    req.app.get('questionRealtime')?.publish(question.eventId);
     await question.populate({ path: 'userId', select: 'name -_id' });
     return res.status(201).json(publicQuestion(question));
   } catch (error) {
@@ -136,6 +137,7 @@ voteRoutes.patch('/:questionId/status', requireAuth, requireRole('ORGANIZER'), a
       { returnDocument: 'after', runValidators: true }
     ).select('status').lean();
     if (!updated) return res.status(404).json({ message: 'Question not found.' });
+    req.app.get('questionRealtime')?.publish(question.eventId);
     return res.json({ _id: updated._id, status: updated.status });
   } catch (error) {
     console.error('Unable to update question status:', error.name);
@@ -165,6 +167,7 @@ voteRoutes.post('/:questionId/votes', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'Register for this event before voting on questions.' });
     }
     await QuestionVote.create({ questionId, userId: user._id });
+    req.app.get('questionRealtime')?.publish(question.eventId);
     return res.status(201).json({
       questionId,
       voteCount: await QuestionVote.countDocuments({ questionId }),

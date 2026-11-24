@@ -106,6 +106,9 @@ function handleRegistration(operation, successStatus) {
       const registration = await mongoose.connection.transaction(
         (session) => operation(eventId, req.auth.userId, session)
       );
+      if (operation === cancel) {
+        req.app.get('questionRealtime')?.revokeAttendee(eventId, req.auth.userId);
+      }
       return res.status(successStatus).json(registrationResponse(registration));
     } catch (error) {
       if (error instanceof RegistrationError) {
