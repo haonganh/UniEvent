@@ -429,4 +429,52 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
       activeRegistrations: 1, checkedIn: 1, attendanceRate: 100,
     });
   });
+
+  await t.test('registration roster is private, searchable, filtered and paginated', async () => {
+    const event = await makeEvent({ capacity: 2 });
+    const other = await makeEvent({ organizerId: first._id });
+    async function roster({ eventId = event.id, user = organizer, query = '' } = {}) {
+      const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + eventId + '/registrations' + query, {
+        headers: user ? { Authorization: 'Bearer ' + token(user) } : {},
+        signal: AbortSignal.timeout(5000),
+      });
+      return { status: response.status, body: await response.json(), cache: response.headers.get('cache-control') };
+    }
+
+    assert.equal((await roster({ user: null })).status, 401);
+    assert.equal((await roster({ user: first })).status, 403);
+    assert.equal((await roster({ eventId: other.id })).status, 404);
+    assert.deepEqual((await roster()).body, { registrations: [], page: 1, hasNextPage: false });
+    for (const query of ['?status=OTHER', '?page=0', '?page=1e2', '?q=a&q=b']) {
+      assert.equal((await roster({ query })).status, 400);
+    }
+
+    const checked = await request('POST', event.id, first);
+    await request('POST', event.id, second);
+    assert.equal((await checkIn(event, checked.body.ticketCode, organizer)).status, 200);
+    assert.equal((await request('DELETE', event.id, second)).status, 200);
+    await Event.updateOne({ _id: event._id }, { status: 'HIDDEN' });
+    const matched = await roster({ query: '?q=FIRST%40EXAMPLE&status=CHECKED_IN' });
+    assert.equal(matched.status, 200);
+    assert.equal(matched.cache, 'no-store');
+    const [row] = matched.body.registrations;
+    assert.deepEqual(Object.keys(row).sort(), ['_id', 'checkedInAt', 'email', 'name', 'registeredAt', 'status']);
+    assert.equal(row.email, first.email);
+    assert.equal(row.status, 'CHECKED_IN');
+    assert.ok(Date.parse(row.checkedInAt));
+    assert.equal((await roster({ query: '?q=Sec&status=CANCELLED' })).body.registrations[0].email, second.email);
+    assert.deepEqual((await roster({ query: '?q=.*' })).body.registrations, []);
+
+    await Registration.insertMany(Array.from({ length: 24 }, () => ({
+      eventId: event._id, userId: new mongoose.Types.ObjectId(), status: 'CANCELLED', registeredAt: date(-60),
+    })));
+    const firstPage = (await roster()).body;
+    const secondPage = (await roster({ query: '?page=2' })).body;
+    assert.equal(firstPage.registrations.length, 25);
+    assert.equal(firstPage.hasNextPage, true);
+    assert.equal(secondPage.registrations.length, 1);
+    assert.equal(secondPage.registrations[0].email, null);
+    assert.equal(secondPage.hasNextPage, false);
+    assert.equal(new Set([...firstPage.registrations, ...secondPage.registrations].map(row => row._id)).size, 26);
+  });
 });
