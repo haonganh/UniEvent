@@ -514,6 +514,53 @@ main {
 .search-field input:focus {
   outline: none;
 }
+.events-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0 20px;
+}
+
+.events-filter-field {
+  display: grid;
+  flex: 0 1 155px;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.events-filter-field select,
+.events-filter-field input {
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.events-availability {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.events-availability input {
+  accent-color: var(--blue);
+}
+
+.events-filters .text-button {
+  min-height: 42px;
+}
+
 .events-pagination {
   display: flex;
   align-items: center;
