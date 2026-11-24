@@ -6,7 +6,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest(path, options = {}) {
+export async function apiRequest(path, { responseType, ...options } = {}) {
   let response
   try {
     response = await fetch(`/api${path}`, {
@@ -23,6 +23,21 @@ export async function apiRequest(path, options = {}) {
     throw new ApiError(
       'Unable to reach UniEvent. Check your connection and try again.',
     )
+  }
+  if (response.ok && responseType === 'csv') {
+    if (
+      !/^text\/csv(?:;|$)/i.test(response.headers.get('content-type') ?? '')
+    ) {
+      throw new ApiError(
+        'The server did not return a CSV file.',
+        response.status,
+      )
+    }
+    try {
+      return await response.blob()
+    } catch {
+      throw new ApiError('Unable to download the CSV file. Try again.')
+    }
   }
   let data
   try {

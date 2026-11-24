@@ -16,6 +16,13 @@ function RegistrationTime({ value }) {
   return <time dateTime={value}>{dateFormat.format(new Date(value))}</time>
 }
 
+function registrationFilters(search, status) {
+  const params = new URLSearchParams()
+  if (search) params.set('q', search)
+  if (status) params.set('status', status)
+  return params
+}
+
 export default function EventRegistrations({
   eventId,
   request,
@@ -28,14 +35,16 @@ export default function EventRegistrations({
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const loading = !result && !error
+  const rosterPath = '/events/' + eventId + '/registrations'
 
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams({ page: String(page) })
-    if (search) params.set('q', search)
-    if (status) params.set('status', status)
-    request('/events/' + eventId + '/registrations?' + params, {
+    const params = registrationFilters(search, status)
+    params.set('page', String(page))
+    request(rosterPath + '?' + params, {
       signal: controller.signal,
     })
       .then((data) => {
@@ -47,7 +56,7 @@ export default function EventRegistrations({
         else setError(failure.message)
       })
     return () => controller.abort()
-  }, [eventId, request, onSessionExpired, search, status, page, attempt])
+  }, [rosterPath, request, onSessionExpired, search, status, page, attempt])
 
   function reload(targetPage) {
     setResult(null)
@@ -60,6 +69,36 @@ export default function EventRegistrations({
     event.preventDefault()
     setSearch(draft.trim())
     reload(1)
+  }
+
+  async function exportCsv() {
+    setExporting(true)
+    setExportError('')
+    const params = registrationFilters(search, status).toString()
+    try {
+      const file = await request(
+        rosterPath + '.csv' + (params ? '?' + params : ''),
+        {
+          responseType: 'csv',
+        },
+      )
+      const url = URL.createObjectURL(file)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'registrations-' + eventId + '.csv'
+      document.body.append(link)
+      try {
+        link.click()
+      } finally {
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    } catch (failure) {
+      if (failure.status === 401) onSessionExpired()
+      else setExportError(failure.message)
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
@@ -94,7 +133,21 @@ export default function EventRegistrations({
             ))}
           </select>
         </label>
+        <button
+          type="button"
+          className="button button-secondary event-registration-export"
+          onClick={exportCsv}
+          disabled={loading || exporting}
+        >
+          {exporting ? 'Exporting…' : 'Export CSV'}
+        </button>
       </form>
+
+      {exportError && (
+        <p className="form-error" role="alert">
+          {exportError}
+        </p>
+      )}
 
       {loading && (
         <p className="organizer-panel" role="status">
