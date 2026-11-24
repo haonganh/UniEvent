@@ -319,6 +319,44 @@ a.organizer-side-link:hover {
   resize: vertical;
 }
 
+.event-registration-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 24px 0 16px;
+}
+
+.event-registration-filters .organizer-field {
+  margin: 0;
+}
+
+.event-registration-filters .organizer-field:first-child {
+  flex: 1 1 210px;
+  max-width: 340px;
+}
+
+.event-registration-table time {
+  white-space: normal;
+}
+
+.organizer-status.registration-status-checked_in {
+  background: #e8f3ed;
+  color: #205640;
+}
+
+.organizer-status.registration-status-cancelled {
+  background: #edf0f4;
+  color: #48566a;
+}
+
+.event-registration-pagination {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
 .organizer-field-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
