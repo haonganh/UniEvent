@@ -234,8 +234,10 @@ router.post('/:eventId/checkins', organizerOnly, async (req, res) => {
   }
 
   try {
-    if (!await Event.exists({ _id: eventId, organizerId: req.auth.userId })) {
-      return res.status(404).json({ message: 'Event not found.' });
+    const event = await Event.findOne({ _id: eventId, organizerId: req.auth.userId }).select('status').lean();
+    if (!event) return res.status(404).json({ message: 'Event not found.' });
+    if (event.status === 'CANCELLED') {
+      return res.status(409).json({ message: 'Check-in is closed for this cancelled event.' });
     }
     const ticket = { eventId, ticketCodeHash: hashTicketCode(ticketCode) };
     const notFound = () => res.status(404).json({ message: 'No active ticket with this code was found for this event.' });
@@ -277,13 +279,17 @@ myRegistrationsRouter.get('/registrations', attendeeOnly, async (req, res) => {
   try {
     const records = await Registration.find({ userId: req.auth.userId })
       .select('+ticketNonce +ticketCodeHash +feedback')
-      .populate({ path: 'eventId', select: 'title startAt endAt mode location status' })
+      .populate({ path: 'eventId', select: 'title startAt endAt mode location status cancellationReason cancelledAt' })
       .sort({ registeredAt: -1, _id: -1 })
       .lean();
     return res.json(records.map((record) => {
       const event = record.eventId;
+      const eventCancelled = event?.status === 'CANCELLED';
+      const ticket = eventCancelled
+        ? { ...record, status: 'CANCELLED', cancelledAt: record.cancelledAt ?? event.cancelledAt }
+        : record;
       return {
-        ...registrationResponse(record),
+        ...registrationResponse(ticket),
         hasFeedback: Boolean(record.feedback),
         eventId: event?._id ?? null,
         event: event ? {
@@ -291,8 +297,10 @@ myRegistrationsRouter.get('/registrations', attendeeOnly, async (req, res) => {
           startAt: event.startAt,
           endAt: event.endAt,
           mode: event.mode,
-          location: record.status === 'CANCELLED' ? null : event.location,
+          location: ticket.status === 'CANCELLED' ? null : event.location,
           isPublic: event.status === 'PUBLISHED',
+          status: event.status,
+          ...(eventCancelled ? { cancellationReason: event.cancellationReason } : {}),
         } : null,
       };
     }));

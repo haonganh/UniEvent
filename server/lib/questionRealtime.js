@@ -49,6 +49,9 @@ function attachQuestionRealtime(server, app) {
     publish(eventId) {
       io.to(eventRoom(eventId)).emit('qa:changed');
     },
+    revokeEvent(eventId) {
+      io.in(eventRoom(eventId)).disconnectSockets(true);
+    },
     revokeAttendee(eventId, userId) {
       io.in(attendeeRoom(eventId, userId)).disconnectSockets(true);
     },

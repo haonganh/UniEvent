@@ -12,7 +12,9 @@ const eventSchema = new mongoose.Schema(
     reservedCount: { type: Number, default: 0, min: 0 },
     registrationDeadline: { type: Date, required: true },
     organizerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    status: { type: String, enum: ['PUBLISHED', 'HIDDEN'], default: 'PUBLISHED' },
+    status: { type: String, enum: ['PUBLISHED', 'HIDDEN', 'CANCELLED'], default: 'PUBLISHED' },
+    cancelledAt: { type: Date },
+    cancellationReason: { type: String, trim: true, maxlength: 300 },
     seedKey: { type: String, unique: true, sparse: true },
   },
   { timestamps: true }

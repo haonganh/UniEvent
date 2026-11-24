@@ -15,8 +15,11 @@ async function questionAccess(eventId, userId) {
   }
   const user = await User.findById(userId).select('role').lean();
   if (!user) throw new QuestionAccessError(401, 'Your account is no longer available.');
-  const event = await Event.findById(eventId).select('title organizerId').lean();
+  const event = await Event.findById(eventId).select('title organizerId status').lean();
   if (!event) throw new QuestionAccessError(404, 'Event not found.');
+  if (event.status === 'CANCELLED') {
+    throw new QuestionAccessError(409, 'Q&A is closed for this cancelled event.');
+  }
 
   if (user.role === 'ORGANIZER' && String(event.organizerId) === user._id.toString()) {
     return { event, canAsk: false };
