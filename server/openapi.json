@@ -1,0 +1,2343 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "UniEvent API",
+    "version": "1.0.0",
+    "description": "REST API for campus event discovery, attendee registration, ticket check-in, and event management.\n\nSign in with `POST /auth/login` and paste the returned `accessToken` into **Authorize** to call protected operations. Bearer tokens expire after one hour. Use a test event when running operations that change data.\n\nThe website also uses Socket.IO on `/socket.io` for Q&A updates. Authorized clients connect with `auth.token` and `auth.eventId`, then re-fetch the REST question list when they receive `qa:changed`."
+  },
+  "servers": [
+    {
+      "url": "/api",
+      "description": "UniEvent backend on this host"
+    }
+  ],
+  "tags": [
+    {
+      "name": "System"
+    },
+    {
+      "name": "Authentication"
+    },
+    {
+      "name": "Events"
+    },
+    {
+      "name": "Organizer"
+    },
+    {
+      "name": "Tickets and attendance"
+    },
+    {
+      "name": "Event Q&A"
+    },
+    {
+      "name": "Feedback"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Check API health",
+        "operationId": "getHealth",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The API is running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                },
+                "example": {
+                  "status": "ok",
+                  "message": "UniEvent API is running"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Create an Attendee account",
+        "operationId": "register",
+        "security": [],
+        "description": "The server trims the name and normalizes the email. New accounts have the ATTENDEE role.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "email": {
+                    "type": "string",
+                    "example": "attendee@example.test"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true,
+                    "example": "ExamplePass123",
+                    "minLength": 8
+                  }
+                }
+              },
+              "example": {
+                "name": "Demo Attendee",
+                "email": "attendee@example.test",
+                "password": "ExamplePass123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "409": {
+            "description": "The email is already in use.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Email is already in use."
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Sign in",
+        "operationId": "login",
+        "security": [],
+        "description": "Returns a JWT valid for one hour.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "example": "attendee@example.test"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true,
+                    "example": "ExamplePass123"
+                  }
+                }
+              },
+              "example": {
+                "email": "attendee@example.test",
+                "password": "ExamplePass123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Access token and user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "accessToken",
+                    "user"
+                  ],
+                  "properties": {
+                    "accessToken": {
+                      "type": "string",
+                      "example": "<accessToken>"
+                    },
+                    "user": {
+                      "$ref": "#/components/schemas/User"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "description": "Email or password is incorrect.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Email or password is incorrect."
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Get the signed-in account",
+        "operationId": "getCurrentUser",
+        "description": "Requires a signed-in account.",
+        "responses": {
+          "200": {
+            "description": "Current user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "user"
+                  ],
+                  "properties": {
+                    "user": {
+                      "$ref": "#/components/schemas/User"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/organizer/access": {
+      "get": {
+        "tags": [
+          "Organizer"
+        ],
+        "summary": "Check Organizer access",
+        "operationId": "checkOrganizerAccess",
+        "description": "Requires an Organizer Bearer token.",
+        "responses": {
+          "200": {
+            "description": "Organizer access granted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "access"
+                  ],
+                  "properties": {
+                    "access": {
+                      "type": "string",
+                      "enum": [
+                        "granted"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/organizer/events": {
+      "get": {
+        "tags": [
+          "Organizer"
+        ],
+        "summary": "List owned events",
+        "operationId": "listOrganizerEvents",
+        "description": "Requires an Organizer Bearer token.\n\nIncludes published, hidden, and cancelled events.",
+        "responses": {
+          "200": {
+            "description": "Events owned by the account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Event"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events": {
+      "get": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "List published events",
+        "operationId": "listEvents",
+        "security": [],
+        "description": "Without query parameters the response is an array. With query parameters it is an object with up to nine events per page. Send page=1 to request the paginated form explicitly.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive literal match on event title.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "description": "Filter by format.",
+            "schema": {
+              "$ref": "#/components/schemas/EventMode"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Inclusive start-time bound with a time zone.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "Exclusive start-time bound with a time zone.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "available",
+            "in": "query",
+            "description": "Use true to require an open, upcoming event with seats remaining.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number starting at 1.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Event"
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventPage"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "Publish an event",
+        "operationId": "createEvent",
+        "description": "Requires an Organizer Bearer token.\n\nEnd time must follow start time. The registration deadline must be at or before the start time. The server sets ownership and an initial reservation count of zero.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventInput"
+              },
+              "example": {
+                "title": "Campus Web Workshop",
+                "description": "Build a small React app.",
+                "mode": "OFFLINE",
+                "location": "Room B201",
+                "capacity": 35,
+                "registrationDeadline": "2027-03-07T18:00:00+07:00",
+                "startAt": "2027-03-08T09:00:00+07:00",
+                "endAt": "2027-03-08T11:00:00+07:00"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Event published.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "Get published event details",
+        "operationId": "getEvent",
+        "security": [],
+        "description": "Only published events are available here.",
+        "responses": {
+          "200": {
+            "description": "Public event details and optional Organizer name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "Edit an event or change visibility",
+        "operationId": "updateEvent",
+        "description": "Requires the owning Organizer's Bearer token.\n\nSend at least one editable field. Capacity cannot fall below reservations. Set status to HIDDEN or PUBLISHED to change visibility.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventPatch"
+              },
+              "example": {
+                "title": "Updated Campus Web Workshop",
+                "status": "HIDDEN"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "The event is cancelled, capacity is too low, or the current event changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}/cancellation": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "Cancel an event",
+        "operationId": "cancelEvent",
+        "description": "Requires the owning Organizer's Bearer token.\n\nCancel a published or hidden event before it starts. Tickets become invalid and the event disappears from public browsing. The optional reason is visible in My Tickets. Retrying returns the original cancellation.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                }
+              },
+              "example": {
+                "reason": "Venue unavailable."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelledEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "The event has already started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}/registrations": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Tickets and attendance"
+        ],
+        "summary": "Reserve a seat",
+        "operationId": "registerForEvent",
+        "description": "Requires an Attendee Bearer token.\n\nThe event must be published with registration open and a seat available. Re-registering after an individual cancellation issues a fresh ticket code.",
+        "responses": {
+          "201": {
+            "description": "Confirmed registration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "Registration is closed, full, or already exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Tickets and attendance"
+        ],
+        "summary": "List event registrations",
+        "operationId": "listEventRegistrations",
+        "description": "Requires the owning Organizer's Bearer token.\n\nReturns up to 25 rows per page, newest registrations first.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive literal match on name or email.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Filter by registration status.",
+            "schema": {
+              "$ref": "#/components/schemas/RegistrationStatus"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number starting at 1.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Registration roster.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "registrations",
+                    "page",
+                    "hasNextPage"
+                  ],
+                  "properties": {
+                    "registrations": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RegistrationRow"
+                      },
+                      "maxItems": 25
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "hasNextPage": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}/registration": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "delete": {
+        "tags": [
+          "Tickets and attendance"
+        ],
+        "summary": "Cancel your reservation",
+        "operationId": "cancelRegistration",
+        "description": "Requires an Attendee Bearer token.\n\nA confirmed booking can be cancelled before the event starts, including when the event is hidden. The ticket code is invalidated and a seat is released.",
+        "responses": {
+          "200": {
+            "description": "Cancelled registration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/registrations": {
+      "get": {
+        "tags": [
+          "Tickets and attendance"
+        ],
+        "summary": "List your tickets",
+        "operationId": "listMyTickets",
+        "description": "Requires an Attendee Bearer token.\n\nIncludes event details, the current ticket code when available, and whether feedback was submitted. A cancelled event invalidates its tickets.",
+        "responses": {
+          "200": {
+            "description": "Tickets belonging to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Ticket"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}/registrations.csv": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Tickets and attendance"
+        ],
+        "summary": "Download event registrations as CSV",
+        "operationId": "exportEventRegistrations",
+        "description": "Requires the owning Organizer's Bearer token.\n\nExports all matching registrations with a UTF-8 BOM and UTC timestamps. Columns are Name, Email, Status, Registered at (UTC), and Checked in at (UTC).",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive literal match on name or email.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Filter by registration status.",
+            "schema": {
+              "$ref": "#/components/schemas/RegistrationStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV attachment.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "attachment; filename=registrations-507f1f77bcf86cd799439011.csv"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}/stats": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Tickets and attendance"
+        ],
+        "summary": "Get attendance statistics",
+        "operationId": "getEventStats",
+        "description": "Requires the owning Organizer's Bearer token.\n\nActive registrations include confirmed and checked-in tickets. The attendance rate is rounded to a whole percent and is zero when there are no active registrations.",
+        "responses": {
+          "200": {
+            "description": "Event attendance counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "activeRegistrations",
+                    "checkedIn",
+                    "attendanceRate"
+                  ],
+                  "properties": {
+                    "activeRegistrations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "checkedIn": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "attendanceRate": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  }
+                },
+                "example": {
+                  "activeRegistrations": 10,
+                  "checkedIn": 8,
+                  "attendanceRate": 80
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}/checkins": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Tickets and attendance"
+        ],
+        "summary": "Check in with a ticket code",
+        "operationId": "checkInAttendee",
+        "description": "Requires the owning Organizer's Bearer token.\n\nSubmit a ticket code or the code read from a ticket QR image. The ticket must be confirmed for this event.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ticketCode"
+                ],
+                "properties": {
+                  "ticketCode": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "example": "AB12-CD34-EF56-7890"
+                  }
+                }
+              },
+              "example": {
+                "ticketCode": "AB12-CD34-EF56-7890"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Checked-in registration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "_id",
+                    "eventId",
+                    "status",
+                    "checkedInAt",
+                    "attendeeName"
+                  ],
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{24}$"
+                    },
+                    "eventId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{24}$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "CHECKED_IN"
+                      ]
+                    },
+                    "checkedInAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "attendeeName": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "The ticket was already checked in or the event is cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}/questions": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Event Q&A"
+        ],
+        "summary": "List event questions",
+        "operationId": "listQuestions",
+        "description": "Requires a signed-in account.\n\nAvailable to confirmed or checked-in Attendees and the owning Organizer. Use nextCursor as before with the same sort to get another page.",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort by newest or by vote count with newest ID first for ties.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "votes"
+              ],
+              "default": "newest"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The cursor returned by the previous page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event, questions, and pagination cursor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "event",
+                    "canAsk",
+                    "questions",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "event": {
+                      "type": "object",
+                      "required": [
+                        "_id",
+                        "title"
+                      ],
+                      "properties": {
+                        "_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-fA-F]{24}$"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "canAsk": {
+                      "type": "boolean"
+                    },
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Question"
+                      },
+                      "maxItems": 50
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "Q&A is closed because the event is cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Event Q&A"
+        ],
+        "summary": "Submit an event question",
+        "operationId": "askQuestion",
+        "description": "Requires an Attendee Bearer token.\n\nThe caller must be confirmed or checked in. Content is trimmed and new questions are unanswered.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "content"
+                ],
+                "properties": {
+                  "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              "example": {
+                "content": "What should we prepare for the workshop?"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Question created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Question"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "Q&A is closed because the event is cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/questions/{questionId}/votes": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/QuestionId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Event Q&A"
+        ],
+        "summary": "Vote for a question",
+        "operationId": "voteForQuestion",
+        "description": "Requires an Attendee Bearer token.\n\nThe caller must have an active registration and can vote once per question.",
+        "responses": {
+          "201": {
+            "description": "Vote and current count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "questionId",
+                    "voteCount",
+                    "hasVoted"
+                  ],
+                  "properties": {
+                    "questionId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{24}$"
+                    },
+                    "voteCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "hasVoted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "The Attendee already voted for this question.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/questions/{questionId}/status": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/QuestionId"
+        }
+      ],
+      "patch": {
+        "tags": [
+          "Event Q&A"
+        ],
+        "summary": "Mark a question answered or unanswered",
+        "operationId": "updateQuestionStatus",
+        "description": "Requires the owning Organizer's Bearer token.\n\nUpdates the question's answer status.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "$ref": "#/components/schemas/QuestionStatus"
+                  }
+                }
+              },
+              "example": {
+                "status": "ANSWERED"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated question status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "_id",
+                    "status"
+                  ],
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{24}$"
+                    },
+                    "status": {
+                      "$ref": "#/components/schemas/QuestionStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/events/{eventId}/feedback": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EventId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "Submit feedback after an event",
+        "operationId": "submitFeedback",
+        "description": "Requires an Attendee Bearer token.\n\nEach checked-in attendee can submit once after the event ends. The optional comment is trimmed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rating"
+                ],
+                "properties": {
+                  "rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              },
+              "example": {
+                "rating": 4,
+                "comment": "Useful examples."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Feedback recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "Feedback was already submitted, the event has not ended, or it was cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "You have already submitted feedback for this event.",
+                  "code": "FEEDBACK_ALREADY_SUBMITTED"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "Get event feedback results",
+        "operationId": "getFeedbackResults",
+        "description": "Requires the owning Organizer's Bearer token.\n\nReturns total responses, average rating, and up to 20 recent written comments without attendee identifiers.",
+        "responses": {
+          "200": {
+            "description": "Feedback summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "average",
+                    "comments"
+                  ],
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "average": {
+                      "type": "number",
+                      "nullable": true,
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "comments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FeedbackEntry"
+                      },
+                      "maxItems": 20
+                    }
+                  }
+                },
+                "example": {
+                  "count": 1,
+                  "average": 4,
+                  "comments": [
+                    {
+                      "rating": 4,
+                      "comment": "Useful examples.",
+                      "submittedAt": "2027-03-08T05:00:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Paste the accessToken received from login."
+      }
+    },
+    "parameters": {
+      "EventId": {
+        "in": "path",
+        "name": "eventId",
+        "required": true,
+        "description": "Event ObjectId.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{24}$",
+          "example": "507f1f77bcf86cd799439011"
+        }
+      },
+      "QuestionId": {
+        "in": "path",
+        "name": "questionId",
+        "required": true,
+        "description": "Question ObjectId.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{24}$",
+          "example": "507f1f77bcf86cd799439012"
+        }
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "Invalid request input.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "Invalid request input."
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "Authentication failed, the token expired, or the account is unavailable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "Authentication failed, the token expired, or the account is unavailable."
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "The account does not have permission.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "The account does not have permission."
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "The resource is missing or unavailable to the caller.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "The resource is missing or unavailable to the caller."
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "The request conflicts with the current resource state.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "The request conflicts with the current resource state."
+            }
+          }
+        }
+      },
+      "Error500": {
+        "description": "The server could not complete the request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "message": "The server could not complete the request."
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        }
+      },
+      "User": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ATTENDEE",
+              "ORGANIZER"
+            ]
+          }
+        }
+      },
+      "EventMode": {
+        "type": "string",
+        "enum": [
+          "ONLINE",
+          "OFFLINE"
+        ]
+      },
+      "EventStatus": {
+        "type": "string",
+        "enum": [
+          "PUBLISHED",
+          "HIDDEN",
+          "CANCELLED"
+        ]
+      },
+      "RegistrationStatus": {
+        "type": "string",
+        "enum": [
+          "CONFIRMED",
+          "CANCELLED",
+          "CHECKED_IN"
+        ]
+      },
+      "QuestionStatus": {
+        "type": "string",
+        "enum": [
+          "ANSWERED",
+          "UNANSWERED"
+        ]
+      },
+      "EventInput": {
+        "type": "object",
+        "required": [
+          "title",
+          "description",
+          "mode",
+          "location",
+          "capacity",
+          "registrationDeadline",
+          "startAt",
+          "endAt"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode"
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "registrationDeadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EventPatch": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode"
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "registrationDeadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PUBLISHED",
+              "HIDDEN"
+            ]
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "required": [
+          "_id",
+          "title",
+          "description",
+          "mode",
+          "location",
+          "capacity",
+          "registrationDeadline",
+          "startAt",
+          "endAt",
+          "reservedCount",
+          "status"
+        ],
+        "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode"
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "registrationDeadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reservedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/EventStatus"
+          },
+          "organizerId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancellationReason": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CancelledEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Event"
+          },
+          {
+            "type": "object",
+            "required": [
+              "status",
+              "cancelledAt",
+              "cancellationReason"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "CANCELLED"
+                ]
+              },
+              "cancelledAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "cancellationReason": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        ]
+      },
+      "EventDetails": {
+        "type": "object",
+        "required": [
+          "_id",
+          "title",
+          "description",
+          "mode",
+          "location",
+          "capacity",
+          "registrationDeadline",
+          "startAt",
+          "endAt",
+          "reservedCount",
+          "organizerName"
+        ],
+        "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode"
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "registrationDeadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reservedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "organizerName": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "EventCard": {
+        "type": "object",
+        "required": [
+          "_id",
+          "title",
+          "description",
+          "startAt",
+          "mode",
+          "location",
+          "capacity",
+          "reservedCount"
+        ],
+        "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode"
+          },
+          "location": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reservedCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "EventPage": {
+        "type": "object",
+        "required": [
+          "events",
+          "page",
+          "hasNextPage"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventCard"
+            },
+            "maxItems": 9
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Registration": {
+        "type": "object",
+        "required": [
+          "_id",
+          "eventId",
+          "status",
+          "registeredAt",
+          "cancelledAt",
+          "ticketCode"
+        ],
+        "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "eventId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RegistrationStatus"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "ticketCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "AB12-CD34-EF56-7890"
+          }
+        }
+      },
+      "RegistrationRow": {
+        "type": "object",
+        "required": [
+          "_id",
+          "name",
+          "email",
+          "status",
+          "registeredAt",
+          "checkedInAt"
+        ],
+        "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/RegistrationStatus"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checkedInAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "Ticket": {
+        "type": "object",
+        "required": [
+          "_id",
+          "eventId",
+          "status",
+          "registeredAt",
+          "cancelledAt",
+          "ticketCode",
+          "hasFeedback",
+          "event"
+        ],
+        "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "eventId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/RegistrationStatus"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "ticketCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "AB12-CD34-EF56-7890"
+          },
+          "hasFeedback": {
+            "type": "boolean"
+          },
+          "event": {
+            "type": "object",
+            "nullable": true,
+            "required": [
+              "title",
+              "startAt",
+              "endAt",
+              "mode",
+              "location",
+              "isPublic",
+              "status"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "startAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "mode": {
+                "$ref": "#/components/schemas/EventMode"
+              },
+              "location": {
+                "type": "string",
+                "nullable": true
+              },
+              "isPublic": {
+                "type": "boolean"
+              },
+              "status": {
+                "$ref": "#/components/schemas/EventStatus"
+              },
+              "cancellationReason": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      },
+      "Question": {
+        "type": "object",
+        "required": [
+          "_id",
+          "content",
+          "authorName",
+          "status",
+          "createdAt",
+          "voteCount",
+          "hasVoted"
+        ],
+        "properties": {
+          "_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$"
+          },
+          "content": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/QuestionStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "voteCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hasVoted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FeedbackEntry": {
+        "type": "object",
+        "required": [
+          "rating",
+          "comment",
+          "submittedAt"
+        ],
+        "properties": {
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}
