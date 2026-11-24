@@ -92,6 +92,53 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
   });
   const reservedCount = async (event) => (await Event.findById(event.id).lean()).reservedCount;
 
+  await t.test('public browsing filters across pages and uses the same availability rules as registration', async () => {
+    const search = 'Browse [campus]';
+    const sameStart = date(90);
+    const fixtures = await Event.create(Array.from({ length: 10 }, (_, index) => ({
+      title: search + ' ' + index,
+      description: 'Event browsing fixture.',
+      location: 'Test venue',
+      mode: 'ONLINE',
+      capacity: 2,
+      startAt: sameStart,
+      endAt: date(150),
+      registrationDeadline: date(30),
+    })));
+    await makeEvent({ title: search + ' hidden', status: 'HIDDEN', mode: 'ONLINE' });
+    await makeEvent({ title: search + ' in person' });
+    await makeEvent({ title: search + ' full', mode: 'ONLINE', capacity: 1, reservedCount: 1 });
+    await makeEvent({ title: search + ' closed', mode: 'ONLINE', registrationDeadline: date(-5) });
+    await makeEvent({ title: search + ' started', mode: 'ONLINE', startAt: date(-1) });
+
+    async function browse(query) {
+      const url = 'http://127.0.0.1:' + server.address().port + '/api/events' + (query ? '?' + query : '');
+      const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      return { status: response.status, body: await response.json() };
+    }
+    const params = new URLSearchParams({ q: search.toUpperCase(), mode: 'ONLINE', available: 'true' });
+    const firstPage = (await browse(params)).body;
+    assert.equal(firstPage.page, 1);
+    assert.equal(firstPage.hasNextPage, true);
+    assert.deepEqual(firstPage.events.map(event => event._id), fixtures.slice(0, 9).map(event => event.id));
+    params.set('page', '2');
+    const secondPage = (await browse(params)).body;
+    assert.deepEqual(secondPage.events.map(event => event._id), [fixtures[9].id]);
+    assert.equal(secondPage.hasNextPage, false);
+    params.set('page', '1');
+    params.set('from', sameStart.toISOString());
+    params.set('until', new Date(sameStart.valueOf() + 1).toISOString());
+    assert.equal((await browse(params)).body.events.length, 9);
+    params.delete('from');
+    params.set('until', sameStart.toISOString());
+    assert.deepEqual((await browse(params)).body.events, []);
+    assert.deepEqual((await browse('q=.*')).body.events, []);
+    assert.ok(Array.isArray((await browse()).body));
+    for (const query of ['page=1e2', 'page=1&page=2', 'available=yes', 'mode=MIXED', 'from=2027-02-30T00%3A00Z', 'q=a&q=b']) {
+      assert.equal((await browse(query)).status, 400);
+    }
+  });
+
   function socketFor(context, eventId, accessToken) {
     const socket = connectSocket('http://127.0.0.1:' + server.address().port, {
       auth: { eventId, token: accessToken },

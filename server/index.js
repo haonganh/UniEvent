@@ -23,17 +23,6 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'UniEvent API is running' });
 });
 
-app.get('/api/events', async (req, res) => {
-  try {
-    const events = await Event.find({ status: 'PUBLISHED' })
-      .sort({ startAt: 1 })
-      .lean();
-    res.json(events);
-  } catch (error) {
-    console.error('Could not load events:', error.message);
-    res.status(500).json({ message: 'Unable to load events.' });
-  }
-});
 app.use('/api/events', eventRoutes);
 app.use('/api/events', registrationRoutes);
 app.use('/api/events', questionRoutes);
