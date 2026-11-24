@@ -9,6 +9,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Event = require('./models/Event');
 const eventRoutes = require('./routes/events');
+const feedbackRoutes = require('./routes/feedback');
 const { registrationRoutes, myRegistrationsRouter } = require('./routes/registrations');
 const Registration = require('./models/Registration');
 const { questionRoutes, voteRoutes } = require('./routes/questions');
@@ -26,6 +27,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/events', eventRoutes);
 app.use('/api/events', registrationRoutes);
 app.use('/api/events', questionRoutes);
+app.use('/api/events', feedbackRoutes);
 app.use('/api/questions', voteRoutes);
 app.use('/api/me', myRegistrationsRouter);
 

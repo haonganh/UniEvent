@@ -92,6 +92,43 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
   });
   const reservedCount = async (event) => (await Event.findById(event.id).lean()).reservedCount;
 
+  await t.test('event feedback is stored once per checked-in attendee and only the owner sees the results', async () => {
+    const event = await makeEvent({ startAt: date(-90), endAt: date(-30), registrationDeadline: date(-120) });
+    await Registration.create([
+      { eventId: event._id, userId: first._id, status: 'CHECKED_IN', registeredAt: date(-100) },
+      { eventId: event._id, userId: second._id, status: 'CHECKED_IN', registeredAt: date(-100) },
+    ]);
+    const otherOrganizer = await User.create({
+      name: 'Other organizer', email: 'feedback-owner@example.test', passwordHash: 'unused', role: 'ORGANIZER',
+    });
+    async function feedback(user, body) {
+      const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/events/' + event.id + '/feedback', {
+        method: body ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + token(user), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body && JSON.stringify(body),
+        signal: AbortSignal.timeout(5000),
+      });
+      return { status: response.status, body: await response.json() };
+    }
+    const submissions = await Promise.all([
+      feedback(first, { rating: 4, comment: 'Useful examples.' }),
+      feedback(first, { rating: 4, comment: 'Useful examples.' }),
+    ]);
+    assert.deepEqual(submissions.map((response) => response.status).sort(), [201, 409]);
+    assert.equal((await feedback(second, { rating: 2 })).status, 201);
+    assert.equal((await feedback(otherOrganizer)).status, 404);
+    const result = await feedback(organizer);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.count, 2);
+    assert.equal(result.body.average, 3);
+    assert.equal(result.body.comments.length, 1);
+    assert.deepEqual(Object.keys(result.body.comments[0]).sort(), ['comment', 'rating', 'submittedAt']);
+    assert.equal(result.body.comments[0].comment, 'Useful examples.');
+    const ticket = (await myTickets(first)).body.find(({ eventId }) => eventId === event.id);
+    assert.equal(ticket.hasFeedback, true);
+    assert.equal(ticket.feedback, undefined);
+  });
+
   await t.test('public browsing filters across pages and uses the same availability rules as registration', async () => {
     const search = 'Browse [campus]';
     const sameStart = date(90);
