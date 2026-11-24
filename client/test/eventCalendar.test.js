@@ -46,6 +46,10 @@ test('only active tickets with a valid, complete event schedule can be exported'
   assert.equal(createEventCalendar({ ...record, status: 'CANCELLED' }), null)
   assert.equal(createEventCalendar({ ...record, event: null }), null)
   assert.equal(
+    createEventCalendar({ ...record, event: { ...record.event, status: 'CANCELLED' } }),
+    null,
+  )
+  assert.equal(
     createEventCalendar({ ...record, eventId: '../not-an-event' }),
     null,
   )

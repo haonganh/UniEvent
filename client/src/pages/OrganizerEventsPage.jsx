@@ -5,6 +5,8 @@ import AttendanceOverview from './AttendanceOverview'
 import EventRegistrations from './EventRegistrations'
 import QuestionsPage from './QuestionsPage'
 import EventFeedback from './EventFeedback'
+import CancelEventForm from './CancelEventForm'
+import { useCurrentTime } from '../hooks/useCurrentTime'
 import './OrganizerEventsPage.css'
 
 const startsAt = new Intl.DateTimeFormat('en-GB', {
@@ -24,16 +26,16 @@ function eventPath(eventId, section) {
   return eventsPath + '/' + eventId + '/' + section
 }
 
-function EventStatus({ status }) {
-  const hidden = status === 'HIDDEN'
+function EventStatus({ status = 'PUBLISHED' }) {
+  const labels = { HIDDEN: 'Hidden', CANCELLED: 'Cancelled', PUBLISHED: 'Published' }
   return (
-    <span className={'organizer-status' + (hidden ? ' is-hidden' : '')}>
-      {hidden ? 'Hidden' : 'Published'}
+    <span className={'organizer-status is-' + status.toLowerCase()}>
+      {labels[status]}
     </span>
   )
 }
 
-function EventActions({ event, busy, onEdit, onVisibilityChange }) {
+function EventActions({ event, busy, onEdit, onVisibilityChange, onCancelEvent }) {
   const disclosure = useRef(null)
   const summary = useRef(null)
 
@@ -79,6 +81,19 @@ function EventActions({ event, busy, onEdit, onVisibilityChange }) {
         >
           {event.status === 'HIDDEN' ? 'Publish event' : 'Hide event'}
         </button>
+        {onCancelEvent && (
+          <button
+            className="organizer-cancel-action"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              close()
+              onCancelEvent()
+            }}
+          >
+            Cancel event
+          </button>
+        )}
       </div>
     </details>
   )
@@ -99,10 +114,22 @@ export default function OrganizerEventsPage({
   const [busyId, setBusyId] = useState(null)
   const [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
+  const [cancellingId, setCancellingId] = useState(null)
+  const now = useCurrentTime()
   const heading = useRef(null)
   const detailEvent = events.find((event) => event._id === eventId)
   const creating = view === 'create'
-  const editing = view === 'edit'
+  const isCancelled = detailEvent?.status === 'CANCELLED'
+  const editing = view === 'edit' && !isCancelled
+  const canCancelEvent = !isCancelled && Date.parse(detailEvent?.startAt) > now
+  const confirmingCancellation = canCancelEvent && cancellingId === eventId
+  const activityClosed = isCancelled && ['check-in', 'questions'].includes(view)
+  const selectedView = isCancelled && (view === 'edit' || activityClosed)
+    ? 'overview'
+    : view
+  const availableSections = isCancelled
+    ? eventSections.filter(([section]) => section !== 'questions' && section !== 'check-in')
+    : eventSections
   const showingList = !eventId && !creating
 
   useEffect(() => {
@@ -189,7 +216,34 @@ export default function OrganizerEventsPage({
     }
   }
 
+  function startCancellation() {
+    clearFeedback()
+    setCancellingId(eventId)
+  }
+
+  async function cancelEvent(reason) {
+    setBusyId(eventId)
+    setActionError('')
+    setNotice('')
+    try {
+      const saved = await request('/events/' + eventId + '/cancellation', {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      })
+      updateList(saved)
+      setCancellingId(null)
+      setNotice('Event cancelled. Attendees can see the update in My Tickets.')
+      heading.current?.focus()
+    } catch (error) {
+      if (error.status === 401) onSessionExpired()
+      else setActionError(error.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   function clearFeedback() {
+    setCancellingId(null)
     setNotice('')
     setActionError('')
   }
@@ -258,13 +312,14 @@ export default function OrganizerEventsPage({
               <span aria-hidden="true">+</span> Create event
             </a>
           )}
-          {detailEvent && !editing && (
+          {detailEvent && !editing && !isCancelled && !confirmingCancellation && (
             <EventActions
               key={eventId + view}
               event={detailEvent}
               busy={!!busyId}
               onEdit={clearFeedback}
               onVisibilityChange={changeVisibility}
+              onCancelEvent={canCancelEvent ? startCancellation : undefined}
             />
           )}
         </div>
@@ -278,6 +333,25 @@ export default function OrganizerEventsPage({
           <p className="form-error" role="alert">
             {actionError}
           </p>
+        )}
+        {confirmingCancellation && (
+          <CancelEventForm
+            key={eventId}
+            title={detailEvent.title}
+            busy={Boolean(busyId)}
+            onSubmit={cancelEvent}
+            onClose={() => {
+              setCancellingId(null)
+              setActionError('')
+              heading.current?.focus()
+            }}
+          />
+        )}
+        {isCancelled && (
+          <div className="organizer-cancellation-message">
+            <p>Registration and check-in are closed.</p>
+            {detailEvent.cancellationReason && <p>{detailEvent.cancellationReason}</p>}
+          </div>
         )}
         {creating || (editing && detailEvent) ? (
           <EventForm
@@ -299,11 +373,11 @@ export default function OrganizerEventsPage({
         ) : detailEvent ? (
           <>
             <nav className="organizer-event-nav" aria-label="Manage event">
-              {eventSections.map(([id, label]) => (
+              {availableSections.map(([id, label]) => (
                 <a
                   key={id}
                   href={eventPath(eventId, id)}
-                  aria-current={view === id ? 'page' : undefined}
+                  aria-current={selectedView === id ? 'page' : undefined}
                 >
                   {label}
                 </a>
@@ -317,7 +391,7 @@ export default function OrganizerEventsPage({
                 onSessionExpired={onSessionExpired}
               />
             )}
-            {view === 'overview' && (
+            {selectedView === 'overview' && (
               <AttendanceOverview
                 key={eventId}
                 eventId={eventId}
@@ -325,7 +399,7 @@ export default function OrganizerEventsPage({
                 onSessionExpired={onSessionExpired}
               />
             )}
-            {view === 'check-in' && (
+            {!isCancelled && view === 'check-in' && (
               <CheckInForm
                 key={eventId}
                 eventId={eventId}
@@ -341,7 +415,7 @@ export default function OrganizerEventsPage({
                 onSessionExpired={onSessionExpired}
               />
             )}
-            {view === 'questions' && (
+            {!isCancelled && view === 'questions' && (
               <QuestionsPage
                 key={eventId}
                 eventId={eventId}

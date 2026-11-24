@@ -21,7 +21,10 @@ function Ticket({ record, onCancel, busy, now, request, onSessionExpired }) {
   const [calendarError, setCalendarError] = useState('')
   const [showFeedback, setShowFeedback] = useState(false)
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(record.hasFeedback)
-  const { event, eventId, status, ticketCode } = record
+  const { event, eventId, ticketCode } = record
+  const eventCancelled = event?.status === 'CANCELLED'
+  const status = eventCancelled ? 'CANCELLED' : record.status
+  const statusLabel = eventCancelled ? 'Event cancelled' : statuses[status]
   const canReview = eventId && status === 'CHECKED_IN' && Date.parse(event?.endAt) <= now
   const title = event?.title ?? 'Event no longer available'
   const canCancel = status === 'CONFIRMED' && Date.parse(event?.startAt) > now
@@ -61,12 +64,12 @@ function Ticket({ record, onCancel, busy, now, request, onSessionExpired }) {
 
   return (
     <article
-      className="my-ticket"
+      className={'my-ticket' + (eventCancelled ? ' is-event-cancelled' : '')}
       aria-labelledby={'ticket-title-' + record._id}
     >
       <div className="my-ticket-info">
         <span className={'my-ticket-status is-' + status.toLowerCase()}>
-          {statuses[status]}
+          {statusLabel}
         </span>
         <h2 id={'ticket-title-' + record._id}>{title}</h2>
         {event && (
@@ -76,13 +79,21 @@ function Ticket({ record, onCancel, busy, now, request, onSessionExpired }) {
                 {dateFormat.format(new Date(event.startAt))}
               </time>
             </p>
-            <p>
-              {event.location ||
-                (event.mode === 'ONLINE' ? 'Online' : 'On campus')}
-            </p>
+            {!eventCancelled && (
+              <p>
+                {event.location ||
+                  (event.mode === 'ONLINE' ? 'Online' : 'On campus')}
+              </p>
+            )}
           </>
         )}
-        {(event?.isPublic ||
+        {eventCancelled && (
+          <div className="my-ticket-cancellation">
+            <p>This ticket is no longer valid.</p>
+            {event.cancellationReason && <p>{event.cancellationReason}</p>}
+          </div>
+        )}
+        {!eventCancelled && (event?.isPublic ||
           canCancel ||
           (eventId && status !== 'CANCELLED')) && (
           <div className="my-ticket-actions">
@@ -199,7 +210,7 @@ function Ticket({ record, onCancel, busy, now, request, onSessionExpired }) {
           </>
         ) : (
           <strong>
-            {status === 'CONFIRMED' ? 'Code unavailable' : statuses[status]}
+            {status === 'CONFIRMED' ? 'Code unavailable' : statusLabel}
           </strong>
         )}
       </div>

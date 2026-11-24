@@ -128,7 +128,7 @@ voteRoutes.patch('/:questionId/status', requireAuth, requireRole('ORGANIZER'), a
   }
   try {
     const question = await Question.findById(questionId).select('eventId').lean();
-    if (!question || !await Event.exists({ _id: question.eventId, organizerId: req.auth.userId })) {
+    if (!question || !await Event.exists({ _id: question.eventId, organizerId: req.auth.userId, status: { $ne: 'CANCELLED' } })) {
       return res.status(404).json({ message: 'Question not found.' });
     }
     const updated = await Question.findOneAndUpdate(
@@ -158,7 +158,7 @@ voteRoutes.post('/:questionId/votes', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'Only registered attendees can vote on questions.' });
     }
     const question = await Question.findById(questionId).select('eventId').lean();
-    if (!question || !await Event.exists({ _id: question.eventId })) {
+    if (!question || !await Event.exists({ _id: question.eventId, status: { $ne: 'CANCELLED' } })) {
       return res.status(404).json({ message: 'Question not found.' });
     }
     if (!await Registration.exists({

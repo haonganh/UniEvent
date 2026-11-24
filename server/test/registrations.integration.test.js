@@ -228,6 +228,86 @@ test('Registration rules against MongoDB', { skip: !port, timeout: 30000 }, asyn
     return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
   }
 
+  await t.test('event cancellation is owner-only, revokes tickets and preserves history', async (context) => {
+    const event = await makeEvent({ capacity: 2, mode: 'ONLINE', location: 'Private meeting link' });
+    const other = await makeEvent();
+    const started = await makeEvent({ startAt: date(-15), registrationDeadline: date(-60) });
+    const otherOrganizer = await User.create({
+      name: 'Another organizer', email: 'cancellation-owner@example.test', passwordHash: 'unused', role: 'ORGANIZER',
+    });
+    const firstTicket = await request('POST', event.id, first);
+    assert.equal(firstTicket.status, 201);
+    assert.equal((await checkIn(event, firstTicket.body.ticketCode, organizer)).status, 200);
+    assert.equal((await request('POST', other.id, first)).status, 201);
+
+    async function manage(path, user, method = 'GET', body) {
+      const response = await fetch('http://127.0.0.1:' + server.address().port + '/api' + path, {
+        method,
+        headers: {
+          ...(user ? { Authorization: 'Bearer ' + token(user) } : {}),
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body && JSON.stringify(body),
+        signal: AbortSignal.timeout(5000),
+      });
+      return { status: response.status, body: await response.json() };
+    }
+    const base = '/events/' + event.id;
+    const cancel = (user = organizer, body = { reason: '  Venue unavailable.  ' }, path = base) =>
+      manage(path + '/cancellation', user, 'POST', body);
+
+    assert.equal((await cancel(null)).status, 401);
+    assert.equal((await cancel(first)).status, 403);
+    assert.equal((await cancel(otherOrganizer)).status, 404);
+    assert.equal((await cancel(organizer, { reason: 42 })).status, 400);
+    assert.equal((await cancel(organizer, { reason: 'x'.repeat(301) })).status, 400);
+    assert.equal((await cancel(organizer, {}, '/events/' + started.id)).status, 409);
+
+    const socket = await socketFor(context, event.id, token(first));
+    const disconnect = once(socket, 'disconnect', { signal: AbortSignal.timeout(5000) });
+    const [cancelled, concurrentRegistration] = await Promise.all([
+      cancel(), request('POST', event.id, second),
+    ]);
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.status, 'CANCELLED');
+    assert.equal(cancelled.body.cancellationReason, 'Venue unavailable.');
+    assert.equal(cancelled.body.reservedCount, 0);
+    assert.ok([201, 404, 409].includes(concurrentRegistration.status));
+    await disconnect;
+    await assert.rejects(socketFor(context, event.id, token(first)), /Q&A access unavailable/);
+
+    const retry = await cancel(organizer, { reason: 'Replacement reason' });
+    assert.equal(retry.status, 200);
+    assert.equal(retry.body.cancelledAt, cancelled.body.cancelledAt);
+    assert.equal(retry.body.cancellationReason, 'Venue unavailable.');
+    assert.equal((await manage(base, organizer, 'PATCH', { status: 'PUBLISHED' })).status, 409);
+    assert.equal((await manage(base)).status, 404);
+    assert.ok(!(await manage('/events')).body.some(({ _id }) => _id === event.id));
+    assert.equal((await request('POST', event.id, second)).status, 404);
+    assert.equal((await checkIn(event, firstTicket.body.ticketCode, organizer)).status, 409);
+    assert.equal((await questions('GET', event.id, first)).status, 409);
+    assert.equal((await manage(base + '/feedback', first, 'POST', { rating: 5 })).status, 409);
+
+    const registrations = await Registration.find({ eventId: event._id }).select('+ticketNonce +ticketCodeHash').lean();
+    assert.ok(registrations.every((record) =>
+      record.status === 'CANCELLED' && !record.ticketNonce && !record.ticketCodeHash));
+    assert.ok(registrations.find((record) => String(record.userId) === first.id).checkedInAt);
+    const mine = (await myTickets(first)).body;
+    const cancelledTicket = mine.find((ticket) => ticket.eventId === event.id);
+    assert.equal(cancelledTicket.status, 'CANCELLED');
+    assert.equal(cancelledTicket.ticketCode, null);
+    assert.equal(cancelledTicket.event.status, 'CANCELLED');
+    assert.equal(cancelledTicket.event.location, null);
+    assert.equal(cancelledTicket.event.cancellationReason, 'Venue unavailable.');
+    assert.equal(mine.find((ticket) => ticket.eventId === other.id).status, 'CONFIRMED');
+    assert.equal((await manage(base + '/registrations', organizer)).status, 200);
+
+    const hidden = await makeEvent({ status: 'HIDDEN' });
+    const cancelledHidden = await cancel(organizer, {}, '/events/' + hidden.id);
+    assert.equal(cancelledHidden.status, 200);
+    assert.equal(cancelledHidden.body.cancellationReason, '');
+  });
+
   await t.test('event questions require registration or event ownership and validate content', async () => {
     const event = await makeEvent({ capacity: 2 });
     assert.equal((await questions('GET', event.id)).status, 401);

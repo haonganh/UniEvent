@@ -40,6 +40,7 @@ export function createEventCalendar(record, now = new Date()) {
   const { eventId, event, status } = record
   if (
     !activeStatuses.has(status) ||
+    event?.status === 'CANCELLED' ||
     typeof eventId !== 'string' ||
     !/^[a-z\d_-]{1,64}$/i.test(eventId) ||
     typeof event?.title !== 'string' ||

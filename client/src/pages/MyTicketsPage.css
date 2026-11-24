@@ -56,6 +56,26 @@
   background: #edf0f4;
   color: #48566a;
 }
+.my-ticket.is-event-cancelled {
+  border-left-color: #ae4138;
+}
+.my-ticket.is-event-cancelled .my-ticket-status {
+  background: #fcece9;
+  color: #8e2f29;
+}
+.my-ticket-cancellation {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: #fdf3f1;
+}
+.my-ticket-info .my-ticket-cancellation p {
+  color: #8e2f29;
+  white-space: pre-wrap;
+}
+.my-ticket-cancellation p:last-child {
+  margin-bottom: 0;
+}
 .my-ticket-status.is-checked_in {
   background: var(--sky);
   color: var(--blue-dark);

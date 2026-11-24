@@ -24,8 +24,11 @@ router.post('/:eventId/feedback', requireAuth, requireRole('ATTENDEE'), readEven
   }
 
   try {
-    const event = await Event.findById(eventId).select('endAt').lean();
+    const event = await Event.findById(eventId).select('endAt status').lean();
     if (!event) return res.status(404).json({ message: 'Event not found.' });
+    if (event.status === 'CANCELLED') {
+      return res.status(409).json({ message: 'Feedback is closed for this cancelled event.' });
+    }
     const ticket = { eventId, userId: req.auth.userId, status: 'CHECKED_IN' };
     if (!await Registration.exists(ticket)) {
       return res.status(403).json({ message: 'Only checked-in attendees can leave feedback.' });

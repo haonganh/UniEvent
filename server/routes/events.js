@@ -1,5 +1,7 @@
 const { Router } = require('express');
+const mongoose = require('mongoose');
 const Event = require('../models/Event');
+const Registration = require('../models/Registration');
 const requireAuth = require('../middleware/requireAuth');
 const requireRole = require('../middleware/requireRole');
 
@@ -176,7 +178,10 @@ router.patch('/:eventId', requireAuth, requireRole('ORGANIZER'), async (req, res
     const existing = await Event.findOne(ownerFilter).lean();
     if (!existing) return res.status(404).json({ message: 'Event not found.' });
 
-    const updateFilter = { ...ownerFilter };
+    if (existing.status === 'CANCELLED') {
+      return res.status(409).json({ message: 'Cancelled events cannot be edited or republished.' });
+    }
+    const updateFilter = { ...ownerFilter, status: existing.status };
     if (dateFields.some((key) => Object.hasOwn(fields, key))) {
       const message = scheduleError({ ...existing, ...fields });
       if (message) return res.status(400).json({ message });
@@ -202,6 +207,53 @@ router.patch('/:eventId', requireAuth, requireRole('ORGANIZER'), async (req, res
   } catch (error) {
     console.error('Unable to update event:', error.name);
     return res.status(500).json({ message: 'Unable to update the event.' });
+  }
+});
+
+router.post('/:eventId/cancellation', requireAuth, requireRole('ORGANIZER'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { eventId } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(eventId)) {
+    return res.status(404).json({ message: 'Event not found.' });
+  }
+
+  const { reason = '' } = req.body ?? {};
+  if (typeof reason !== 'string' || reason.trim().length > 300) {
+    return res.status(400).json({ message: 'Keep the cancellation reason within 300 characters.' });
+  }
+
+  const ownerFilter = { _id: eventId, organizerId: req.auth.userId };
+  try {
+    const result = await mongoose.connection.transaction(async (session) => {
+      const cancelledAt = new Date();
+      const event = await Event.findOneAndUpdate(
+        { ...ownerFilter, status: { $in: ['PUBLISHED', 'HIDDEN'] }, startAt: { $gt: cancelledAt } },
+        { $set: { status: 'CANCELLED', cancelledAt, cancellationReason: reason.trim(), reservedCount: 0 } },
+        { session, returnDocument: 'after', runValidators: true }
+      ).lean();
+
+      if (!event) {
+        const current = await Event.findOne(ownerFilter).session(session).lean();
+        if (!current) return { status: 404, message: 'Event not found.' };
+        if (current.status === 'CANCELLED') return { event: current };
+        return { status: 409, message: 'Only events that have not started can be cancelled.' };
+      }
+
+      await Registration.updateMany(
+        { eventId, status: { $in: ['CONFIRMED', 'CHECKED_IN'] } },
+        { $set: { status: 'CANCELLED', cancelledAt }, $unset: { ticketNonce: 1, ticketCodeHash: 1 } },
+        { session, runValidators: true }
+      );
+
+      return { event };
+    });
+
+    if (!result.event) return res.status(result.status).json({ message: result.message });
+    req.app.get('questionRealtime')?.revokeEvent(eventId);
+    return res.json(result.event);
+  } catch (error) {
+    console.error('Unable to cancel event:', error.name);
+    return res.status(500).json({ message: 'Unable to cancel the event. Try again.' });
   }
 });
 
