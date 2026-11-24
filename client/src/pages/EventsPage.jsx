@@ -17,31 +17,44 @@ function formatDate(value) {
     : `${dateFormat.format(date)} at ${timeFormat.format(date)}`
 }
 export default function EventsPage({ search, setSearch }) {
-  const [events, setEvents] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [page, setPage] = useState(1)
+  const [outcome, setOutcome] = useState(null)
   const [retry, setRetry] = useState(0)
+  const query = new URLSearchParams({ page: String(page) })
+  const term = search.trim()
+  if (term) query.set('q', term)
+  const requestPath = '/events?' + query
+  const requestKey = retry + ':' + requestPath
+  const current = outcome?.key === requestKey ? outcome : null
+  const loading = current === null
+  const error = current?.error
+  const visibleEvents = current?.data?.events ?? []
+
   useEffect(() => {
-    let active = true
-    apiRequest('/events')
-      .then((data) => {
-        if (!Array.isArray(data))
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await apiRequest(requestPath, {
+          signal: controller.signal,
+        })
+        if (!Array.isArray(data.events))
           throw new Error('Unable to load events. Please try again.')
-        if (active) setEvents(data)
-      })
-      .catch((err) => {
-        if (active) setError(err.message)
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+        if (!controller.signal.aborted) setOutcome({ key: requestKey, data })
+      } catch (failure) {
+        if (!controller.signal.aborted)
+          setOutcome({ key: requestKey, error: failure.message })
+      }
+    }, 200)
     return () => {
-      active = false
+      window.clearTimeout(timer)
+      controller.abort()
     }
-  }, [retry])
-  const visibleEvents = events.filter((event) =>
-    event.title.toLowerCase().includes(search.trim().toLowerCase()),
-  )
+  }, [requestPath, requestKey])
+
+  function updateSearch(value) {
+    setSearch(value)
+    setPage(1)
+  }
   return (
     <section className="events-page" aria-labelledby="events-title">
       <div className="events-heading">
@@ -69,7 +82,8 @@ export default function EventsPage({ search, setSearch }) {
             type="search"
             placeholder="Search events"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => updateSearch(event.target.value)}
+            maxLength={100}
           />
         </div>
       </div>
@@ -84,8 +98,6 @@ export default function EventsPage({ search, setSearch }) {
           <button
             className="button button-secondary"
             onClick={() => {
-              setError('')
-              setLoading(true)
               setRetry((value) => value + 1)
             }}
           >
@@ -95,16 +107,16 @@ export default function EventsPage({ search, setSearch }) {
       )}
       {!loading && !error && visibleEvents.length === 0 && (
         <div className="empty-state">
-          <h3>{search ? 'No matching events.' : 'The calendar is open.'}</h3>
+          <h3>{term ? 'No matching events.' : 'No events on this page.'}</h3>
           <p>
-            {search
+            {term
               ? 'Try another event name.'
               : 'New campus events will appear here when they are published.'}
           </p>
-          {search && (
+          {term && (
             <button
               className="button button-secondary"
-              onClick={() => setSearch('')}
+              onClick={() => updateSearch('')}
             >
               Clear search
             </button>
@@ -155,6 +167,27 @@ export default function EventsPage({ search, setSearch }) {
             </article>
           ))}
         </div>
+      )}
+      {!error && (page > 1 || current?.data?.hasNextPage) && (
+        <nav className="events-pagination" aria-label="Event pages">
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={page === 1 || loading}
+            onClick={() => setPage(page - 1)}
+          >
+            Previous
+          </button>
+          <span aria-live="polite">Page {page}</span>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={!current?.data?.hasNextPage || loading}
+            onClick={() => setPage(page + 1)}
+          >
+            Next
+          </button>
+        </nav>
       )}
     </section>
   )

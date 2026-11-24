@@ -514,6 +514,15 @@ main {
 .search-field input:focus {
   outline: none;
 }
+.events-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
 .event-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
